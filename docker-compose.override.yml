@@ -21,6 +21,9 @@ services:
       # OAuth en local: el front de `npm start`. Faltan los GOOGLE_*/GITHUB_* de tu .env
       URL_PUBLICA: ${URL_PUBLICA:-http://localhost:4200}
       INGESTA_TOKEN: ${INGESTA_TOKEN:-ingesta-de-desarrollo-local-no-usar-en-produccion}
+      # Solo para medir capacidad con estres/ (perfil `estres`). Este fichero no llega a
+      # producción, así que allí el limitador no se puede apagar por variable
+      LIMITADOR_ACTIVO: ${LIMITADOR_ACTIVO:-true}
     ports:
       - "127.0.0.1:${API_PUERTO:-8000}:8000"
 

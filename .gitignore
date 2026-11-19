@@ -30,3 +30,9 @@ docs/riesgos-internos.md
 
 # Credenciales de las cuentas de prueba del profesor: se generan en local y NUNCA se suben
 CREDENCIALES-PROFESOR.md
+
+# Credenciales de las cuentas de la prueba de carga (las genera estres/preparar.py)
+estres/.env.*
+!estres/.env.example
+# Resultados de Locust: se documentan en docs/, no se suben en crudo
+estres/resultados/
