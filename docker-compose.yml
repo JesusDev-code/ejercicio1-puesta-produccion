@@ -1,5 +1,10 @@
 # Producción (Dokploy). En local, docker compose fusiona además docker-compose.override.yml.
 # Sin secretos no arranca nada: Postgres rechaza la contraseña vacía y la API un JWT_SECRETO corto.
+#
+# Límites por servicio (cpus, mem_limit, pids_limit): el VPS es compartido con otras
+# aplicaciones. Son techos, no reservas: si Umbral se satura, se ahoga Umbral y no sus vecinos,
+# y el OOM killer actúa dentro de su contenedor en lugar de elegir un proceso cualquiera.
+# Medidos con estres/ en pleno estrés: api ~85 MiB y un núcleo (un solo proceso), db ~100 MiB.
 services:
   db:
     image: postgres:17-alpine
@@ -18,6 +23,9 @@ services:
       retries: 10
     security_opt:
       - no-new-privileges:true
+    cpus: "1.0"
+    mem_limit: 512m
+    pids_limit: 200
 
   api:
     build: ./backend
@@ -55,6 +63,9 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    cpus: "1.0"
+    mem_limit: 512m
+    pids_limit: 100
 
   # Señuelo (honeypot de registro): expuesto a internet, NO vulnerable. Recibe sondeos y los
   # manda a la API. Dominio propio en Dokploy (host distinto al de la web).
@@ -77,6 +88,9 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    cpus: "0.25"
+    mem_limit: 128m
+    pids_limit: 50
 
   # Generador de eventos de DEMOSTRACIÓN: telemetría de mentira para el panel. Sin puerto.
   generador:
@@ -96,6 +110,9 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    cpus: "0.25"
+    mem_limit: 128m
+    pids_limit: 50
 
   # Frontend Angular: solo estáticos. En Dokploy, dos dominios con el MISMO host:
   #   host /api -> api:8000 con "Strip Path"   ·   host / -> web:8080
@@ -114,6 +131,9 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    cpus: "0.5"
+    mem_limit: 128m
+    pids_limit: 100
 
   # pg_dump periódico a un volumen propio, con retención. Dokploy no respalda una BD que vive
   # dentro de un compose. Mismo VPS: protege de borrados y corrupción, no de perder la máquina.
@@ -154,6 +174,9 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    cpus: "0.5"
+    mem_limit: 256m
+    pids_limit: 50
 
 volumes:
   datos-postgres:
