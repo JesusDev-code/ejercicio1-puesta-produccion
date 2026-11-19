@@ -24,3 +24,7 @@ class Conflicto(ErrorDominio):
 
 class Invalido(ErrorDominio):
     codigo = 422
+
+
+class DemasiadasPeticiones(ErrorDominio):
+    codigo = 429

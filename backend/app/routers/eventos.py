@@ -20,6 +20,7 @@ from app.esquemas import (
     Sensor,
     TriajeEntrada,
 )
+from app.limitador import limitador
 from app.modelos import EstadoTriaje, Rol, Severidad, TipoEvento
 from app.servicios import eventos as servicio
 from app.tiempo_real import difusor
@@ -42,6 +43,9 @@ async def token_ingesta(x_ingesta_token: Annotated[str | None, Header()] = None)
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(token_ingesta)])
+# Servicio de confianza con token propio: un escaneo masivo contra el señuelo es justo lo que
+# hay que registrar entero, no recortar
+@limitador.exempt
 async def ingestar(lote: LoteEventos, sesion: Sesion) -> dict[str, int]:
     return {"recibidos": await servicio.ingestar(sesion, lote.eventos)}
 
@@ -113,6 +117,8 @@ async def _admin_breve(
 
 
 @router.get("/stream", dependencies=[Depends(_admin_breve)])
+# Una conexión larga, no una ráfaga
+@limitador.exempt
 async def stream(request: Request) -> StreamingResponse:
     cola = difusor.suscribir()
 

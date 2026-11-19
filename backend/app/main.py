@@ -1,14 +1,14 @@
 import logging
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from app.config import obtener_configuracion
-from app.errores import ErrorDominio, NoAutenticado
-from app.limitador import limitador
+from app.errores import DemasiadasPeticiones, ErrorDominio, NoAutenticado
+from app.limitador import limitador, limite_global
 from app.routers import (
     auditoria,
     auth,
@@ -30,6 +30,8 @@ app = FastAPI(
     docs_url=None if config.es_produccion else "/docs",
     redoc_url=None,
     openapi_url=None if config.es_produccion else "/openapi.json",
+    # Límite global por IP (anti-DoS) en todas las rutas; ver app/limitador.py
+    dependencies=[Depends(limite_global)],
 )
 
 app.state.limiter = limitador
@@ -66,6 +68,8 @@ async def cabeceras_seguridad(request: Request, call_next):
 @app.exception_handler(ErrorDominio)
 async def manejar_error_dominio(_: Request, error: ErrorDominio):
     cabeceras = {"WWW-Authenticate": "Bearer"} if isinstance(error, NoAutenticado) else None
+    if isinstance(error, DemasiadasPeticiones):
+        cabeceras = {"Retry-After": "60"}
     return JSONResponse({"detail": error.detalle}, status_code=error.codigo, headers=cabeceras)
 
 

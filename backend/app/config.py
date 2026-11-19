@@ -33,6 +33,9 @@ class Configuracion(BaseSettings):
     eventos_retencion_dias: int = Field(default=30, ge=1, le=365)
 
     limite_auth: str = "5/minute"
+    # Techo por IP para todas las rutas sin límite propio (anti-DoS). Alto a propósito: una
+    # oficina o un aula salen a internet con una sola IP pública y no deben bloquearse entre sí
+    limite_global: str = "600/minute"
     limitador_activo: bool = True
 
     # Cifra los secretos TOTP en la BD (AES-GCM). Distinta de JWT_SECRETO: rotar una no rompe la

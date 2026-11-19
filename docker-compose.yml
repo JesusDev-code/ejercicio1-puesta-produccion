@@ -45,6 +45,9 @@ services:
       # Cifra los secretos TOTP. Vacía o corta, la API no arranca. Distinta de JWT_SECRETO
       MFA_CLAVE: ${MFA_CLAVE:-}
       MFA_OBLIGATORIO_PERSONAL: ${MFA_OBLIGATORIO_PERSONAL:-false}
+      # Techo de peticiones por IP en las rutas sin límite propio (anti-DoS). Se puede subir
+      # desde Dokploy si muchos usuarios comparten una IP pública (un aula, una oficina)
+      LIMITE_GLOBAL: ${LIMITE_GLOBAL:-600/minute}
       # Login con Google y GitHub: cada proveedor se activa solo si tiene id y secreto
       URL_PUBLICA: ${URL_PUBLICA:-}
       COOKIE_OAUTH_RUTA: ${COOKIE_OAUTH_RUTA:-/api/auth/oauth}

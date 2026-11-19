@@ -44,3 +44,25 @@ async def test_quitar_prefijo_api():
         assert (await c.get("/api/salud")).status_code == 200
         assert (await c.get("/salud")).status_code == 200
         assert (await c.get("/apix/salud")).status_code == 404
+
+
+async def test_limite_global_por_ip(cliente):
+    """Anti-DoS: una ruta sin límite propio admite 600/min por IP y después responde 429."""
+    for _ in range(600):
+        assert (await cliente.get("/auth/oauth/proveedores")).status_code == 200
+    r = await cliente.get("/auth/oauth/proveedores")
+    assert r.status_code == 429
+    assert r.headers["retry-after"] == "60"
+    # Se cuenta por IP, no por ruta: otra ruta sin límite propio también queda cortada
+    assert (await cliente.get("/usuarios/yo")).status_code == 429
+    # Los healthchecks quedan fuera: un ataque no puede hacer que Docker dé la API por caída
+    assert (await cliente.get("/salud")).status_code == 200
+
+
+async def test_limite_global_no_suma_en_rutas_con_limite_propio(cliente):
+    """El login conserva su 5/min y no consume del global."""
+    for _ in range(5):
+        await cliente.post("/auth/login", json={"email": "x@example.com", "contrasena": "x"})
+    r = await cliente.post("/auth/login", json={"email": "x@example.com", "contrasena": "x"})
+    assert r.status_code == 429
+    assert (await cliente.get("/auth/oauth/proveedores")).status_code == 200
