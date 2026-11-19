@@ -47,7 +47,7 @@ services:
       MFA_OBLIGATORIO_PERSONAL: ${MFA_OBLIGATORIO_PERSONAL:-false}
       # Techo de peticiones por IP en las rutas sin límite propio (anti-DoS). Se puede subir
       # desde Dokploy si muchos usuarios comparten una IP pública (un aula, una oficina)
-      LIMITE_GLOBAL: ${LIMITE_GLOBAL:-600/minute}
+      LIMITE_GLOBAL: ${LIMITE_GLOBAL:-1200/minute}
       # Login con Google y GitHub: cada proveedor se activa solo si tiene id y secreto
       URL_PUBLICA: ${URL_PUBLICA:-}
       COOKIE_OAUTH_RUTA: ${COOKIE_OAUTH_RUTA:-/api/auth/oauth}

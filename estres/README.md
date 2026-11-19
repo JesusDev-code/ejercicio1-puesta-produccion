@@ -14,7 +14,7 @@ Se reparten entre los dos despliegues:
 | `carga` | local | 20 usuarios realistas durante 3 min | ¿Va bien con el uso normal? |
 | `estres` | local | +20 usuarios cada 30 s hasta que salta el corte | ¿Dónde rompe y qué falla primero? |
 | `pico` | local | Ingesta: 5 sensores → 100 de golpe → 5 | ¿Se recupera tras una ráfaga? |
-| `limitador` | local y producción | Fuerza bruta al login (límite propio, 5/min) e inundación de una ruta sin límite propio (límite global, 600/min por IP) | ¿Corta con 429 en lugar de caerse? (protección anti-DoS) |
+| `limitador` | local y producción | Fuerza bruta al login (límite propio, 5/min) e inundación de una ruta sin límite propio (límite global, 1200/min por IP) | ¿Corta con 429 en lugar de caerse? (protección anti-DoS) |
 | `confirmacion` | producción | Rampa lenta a 20 usuarios, solo lecturas, 5 min | ¿El despliegue real cumple los umbrales? |
 
 Usuarios simulados: **Cliente** (lista, abre y, solo en local, crea incidencias), **Analista**
@@ -61,7 +61,7 @@ En PowerShell, las variables se ponen antes: `$env:ESTRES_PERFIL='carga'; uv run
 
 Para medir la **capacidad** en local (perfil `estres`), la API se levanta con el limitador
 apagado: `LIMITADOR_ACTIVO=false docker compose up -d`. Todo Locust sale de una sola IP y el
-límite global (600/min) cortaría la rampa enseguida: se mediría el limitador, no la API. Para el
+límite global (1200/min) cortaría la rampa enseguida: se mediría el limitador, no la API. Para el
 resto de perfiles, encendido (es el valor por defecto).
 
 En producción el limitador no se puede apagar. Tras el perfil `limitador` tu IP queda cortada

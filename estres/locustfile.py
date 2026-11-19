@@ -13,7 +13,7 @@ import random
 
 import gevent
 from locust import HttpUser, LoadTestShape, between, constant, events, task
-from locust.runners import LocalRunner
+from locust.runners import STATE_STOPPED, STATE_STOPPING, LocalRunner
 
 from objetivos import objetivo_actual
 from salvaguardas import Corte, Ventana, comprobar_vecino, vigilar_umbrales, vigilar_vecinos
@@ -183,9 +183,13 @@ class Sensor(HttpUser):
         )
 
 
-def _anotar(comprobacion: str, r, esperado: int) -> None:
+def _anotar(usuario: HttpUser, comprobacion: str, r, esperado: int) -> None:
     """Lo correcto es `esperado` hasta el límite y 429 después; un 5xx es un fallo."""
     cuenta = LIMITADOR[comprobacion]
+    if r.status_code == 0 and usuario.environment.runner.state in (STATE_STOPPING, STATE_STOPPED):
+        # Petición en vuelo cortada por el propio fin de la prueba: no dice nada de la API
+        r.success()
+        return
     if r.status_code == esperado:
         cuenta["ok"] += 1
         r.success()
@@ -215,15 +219,15 @@ class LimitadorLogin(HttpUser):
             json={"email": "no-existe.carga@example.com", "contrasena": "incorrecta"},
             catch_response=True,
         ) as r:
-            _anotar("login", r, 401)
+            _anotar(self, "login", r, 401)
 
 
 class LimitadorGlobal(HttpUser):
-    """Inundación desde una IP contra una ruta sin límite propio: el límite global (600/min por
+    """Inundación desde una IP contra una ruta sin límite propio: el límite global (1200/min por
     IP) tiene que cortarla. Ruta pública y sin BD, para no cargar más que lo imprescindible."""
 
     host = OBJETIVO.api
-    weight = 1
+    weight = 3  # de cada 4 usuarios del perfil, 3 inundan y 1 prueba el login
     wait_time = constant(0.02)
 
     @task
@@ -231,7 +235,7 @@ class LimitadorGlobal(HttpUser):
         with self.client.get(
             "/auth/oauth/proveedores", name="/auth/oauth/proveedores [global]", catch_response=True
         ) as r:
-            _anotar("global", r, 200)
+            _anotar(self, "global", r, 200)
 
 
 # --- Perfiles: (segundos hasta, usuarios, ritmo, clases) ---
@@ -250,8 +254,9 @@ PERFILES = {
     "estres": [(30 * (i + 1), 20 * (i + 1), 10, NAVEGACION) for i in range(25)],
     # Base, ráfaga de ingesta y vuelta a la base: ¿se recupera?
     "pico": [(60, 5, 5, [Sensor]), (90, 100, 20, [Sensor]), (180, 5, 20, [Sensor])],
-    # Hay que pasar de 600 peticiones en un minuto desde una IP: 75 s da margen
-    "limitador": [(75, 2, 2, [LimitadorLogin, LimitadorGlobal])],
+    # Hay que pasar de 1200 peticiones en una ventana de un minuto desde una IP: con la latencia
+    # de producción un solo usuario no llega, por eso inundan tres. 90 s cubren una ventana entera
+    "limitador": [(90, 4, 4, [LimitadorLogin, LimitadorGlobal])],
     # Producción: rampa lenta a 20 usuarios, solo lecturas, y unos minutos
     "confirmacion": [(60, 10, 1, NAVEGACION), (300, 20, 1, NAVEGACION)],
 }

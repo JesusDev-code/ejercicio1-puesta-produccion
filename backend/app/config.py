@@ -35,7 +35,9 @@ class Configuracion(BaseSettings):
     limite_auth: str = "5/minute"
     # Techo por IP para todas las rutas sin límite propio (anti-DoS). Alto a propósito: una
     # oficina o un aula salen a internet con una sola IP pública y no deben bloquearse entre sí
-    limite_global: str = "600/minute"
+    # 1200: medido con frontend/medicion, una persona muy activa pide ~40/min, así que caben unas
+    # 30 a la vez por IP. Una sola IP usa como mucho 20 req/s, ~1/5 de lo que aguanta la API
+    limite_global: str = "1200/minute"
     limitador_activo: bool = True
 
     # Cifra los secretos TOTP en la BD (AES-GCM). Distinta de JWT_SECRETO: rotar una no rompe la

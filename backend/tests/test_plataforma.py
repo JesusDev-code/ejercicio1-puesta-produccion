@@ -1,3 +1,8 @@
+from limits import parse
+
+from app.config import obtener_configuracion
+
+
 async def test_salud(cliente):
     r = await cliente.get("/salud")
     assert r.status_code == 200
@@ -47,8 +52,9 @@ async def test_quitar_prefijo_api():
 
 
 async def test_limite_global_por_ip(cliente):
-    """Anti-DoS: una ruta sin límite propio admite 600/min por IP y después responde 429."""
-    for _ in range(600):
+    """Anti-DoS: una ruta sin límite propio admite LIMITE_GLOBAL por IP y después responde 429."""
+    permitidas = parse(obtener_configuracion().limite_global).amount
+    for _ in range(permitidas):
         assert (await cliente.get("/auth/oauth/proveedores")).status_code == 200
     r = await cliente.get("/auth/oauth/proveedores")
     assert r.status_code == 429
