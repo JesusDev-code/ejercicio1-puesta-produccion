@@ -95,6 +95,7 @@ def main() -> None:
     eid = empresa_id(objetivo.api, cab)
     cuentas = [
         ("USUARIO", "carga.usuario@example.com", "usuario", eid),
+        ("GESTOR", "carga.gestor@example.com", "gestor", eid),
         ("ANALISTA", "carga.analista@example.com", "analista", None),
     ]
     if not objetivo.produccion:
