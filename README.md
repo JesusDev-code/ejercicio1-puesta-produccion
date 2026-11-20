@@ -57,15 +57,17 @@ separado, y tiene su propio README.
 ├── frontend/                SPA Angular                              → frontend/README.md
 │   ├── src/app/             core/ (sesión, API, guardas) · paginas/ · ui/
 │   ├── e2e/                 Tests E2E (Playwright) y su entorno
+│   ├── medicion/            Peticiones por minuto de un usuario real (Playwright)
 │   ├── nginx/               Configuración de nginx y cabeceras de seguridad (CSP)
 │   └── Dockerfile           Build de Angular + nginx sin privilegios
 ├── senuelo/                 Señuelo (honeypot de registro) y generador de demo → senuelo/README.md
 ├── postman/                 Colección de la API y entornos           → postman/README.md
+├── estres/                  Pruebas de carga y estrés (Locust)        → estres/README.md
 ├── scripts/                 Utilidades de operación (cuentas de evaluación)
 ├── docs/
 │   ├── UMBRAL.md            Documentación funcional y de seguridad completa
 │   ├── presupuesto.md       Presupuesto de producción por proveedor y nivel de usuarios
-│   └── img/presupuesto/     Gráficos del presupuesto
+│   └── img/                 Gráficos del presupuesto y de las pruebas de estrés
 ├── .github/workflows/ci.yml Integración y despliegue continuos
 ├── docker-compose.yml       Producción (Dokploy)
 └── docker-compose.override.yml  Solo local: secretos de desarrollo y puerto de la API
@@ -142,15 +144,18 @@ Lo más cómodo: base de datos y API con `docker compose up -d`, y el frontend c
 
 ## Testing
 
-Cinco niveles, de lo más aislado a lo más completo. Todos corren en la CI en cada push.
+Seis niveles, de lo más aislado a lo más completo. Los cuatro primeros corren en la CI en cada
+push; la colección de Postman y las pruebas de estrés se lanzan a mano, porque necesitan una API
+desplegada y, en el caso del estrés, decidir cuándo cargarla.
 
 | Nivel | Herramienta | Dónde | Qué prueba | Nº |
 |---|---|---|---|---|
 | Unitarias de los sensores | pytest | `senuelo/test_clasificador.py` | Cada regla del clasificador tipo WAF, con casos que deben y que no deben coincidir | 12 |
-| Integración de la API | pytest + httpx | `backend/tests/` | Cada endpoint por HTTP contra la app real y una BD real: permisos por rol, IDOR, aislamiento entre clientes, tokens manipulados, rotación y reutilización del refresh, revocación inmediata, migraciones | 183 |
-| Unitarias del frontend | Vitest + jsdom | `frontend/src/**/*.spec.ts` | Sesión (token solo en memoria, un único refresco a la vez), interceptor, guardas, errores | 53 |
-| End-to-end | Playwright | `frontend/e2e/` | Navegador real → front compilado para producción con la CSP de nginx → API real → BD desechable | 22 |
+| Integración de la API | pytest + httpx | `backend/tests/` | Cada endpoint por HTTP contra la app real y una BD real: permisos por rol, IDOR, aislamiento entre clientes, tokens manipulados, rotación y reutilización del refresh, revocación inmediata, MFA, OAuth, límite global por IP, migraciones | 231 |
+| Unitarias del frontend | Vitest + jsdom | `frontend/src/**/*.spec.ts` | Sesión (token solo en memoria, un único refresco a la vez), interceptor, guardas, errores | 64 |
+| End-to-end | Playwright | `frontend/e2e/` | Navegador real → front compilado para producción con la CSP de nginx → API real → BD desechable | 24 |
 | Contrato de la API | Postman / Newman | `postman/` | Los cuatro roles, registro e invitaciones, IDOR, `alg=none`, refresh tokens, rate limit | 126 peticiones · 191 aserciones |
+| Carga y estrés | Locust | `estres/` | Capacidad y punto de ruptura (local), confirmación en producción, recuperación tras un pico, limitadores frente a fuerza bruta e inundación | 5 perfiles |
 
 ```bash
 # Backend: integración (SQLite en memoria por defecto) con cobertura mínima del 80 %
@@ -177,7 +182,12 @@ Puntos clave del diseño de las pruebas:
 - **Las migraciones se prueban contra los modelos** (`test_migraciones.py`): si un modelo cambia
   sin su migración, la CI falla.
 
+- **El estrés se reparte entre los dos despliegues.** En local se busca el punto de ruptura; en
+  producción, que comparte servidor con otras aplicaciones, solo se confirma, con topes fijados
+  en el código, corte automático y un vigilante que para la prueba si otra aplicación se resiente.
+
 Fichero a fichero, qué cubre cada test: [`docs/UMBRAL.md` §15](docs/UMBRAL.md#15-pruebas-unitarias-integración-e2e-y-ci).
+Pruebas de estrés, resultados y gráficas: [`docs/UMBRAL.md` §16](docs/UMBRAL.md#16-pruebas-de-carga-y-estrés).
 
 ---
 
@@ -239,6 +249,9 @@ seguro:
   interna del compose.
 - Los secretos viven en Dokploy, nunca en el repositorio. Sin ellos no arranca nada: Postgres
   rechaza una contraseña vacía y la API un `JWT_SECRETO` de menos de 32 caracteres.
+- Techos de CPU, memoria y procesos por servicio: una saturación de Umbral no arrastra al resto
+  del servidor.
+- Límite global de peticiones por IP (`LIMITE_GLOBAL`, 1200/min) además del propio del login.
 - `pg_dump` diario con 7 días de retención (servicio `backup`).
 
 Dominios, variables, puesta en marcha desde cero y restauración de copias:
@@ -250,9 +263,10 @@ Dominios, variables, puesta en marcha desde cero y restauración de copias:
 
 | Documento | Contenido |
 |---|---|
-| [`docs/UMBRAL.md`](docs/UMBRAL.md) | Documentación completa: funcionalidad, roles, multiempresa, autenticación, seguridad capa a capa, OWASP, pruebas y decisiones de diseño |
+| [`docs/UMBRAL.md`](docs/UMBRAL.md) | Documentación completa: funcionalidad, roles, multiempresa, autenticación, seguridad capa a capa, OWASP, pruebas (también de carga y estrés) y decisiones de diseño |
 | [`docs/presupuesto.md`](docs/presupuesto.md) | Coste de poner en producción y mantener Umbral en AWS, Render, Azure, Google Cloud y OVHcloud, para niveles de usuarios bajo, medio y alto |
 | [`backend/README.md`](backend/README.md) | API: arranque, variables de entorno, endpoints, migraciones, CLI, backups |
 | [`frontend/README.md`](frontend/README.md) | SPA: arranque, estructura, decisiones de seguridad, tests unitarios y E2E |
 | [`senuelo/README.md`](senuelo/README.md) | Señuelo y generador de eventos |
 | [`postman/README.md`](postman/README.md) | Colección de la API: qué recorre y cómo ejecutarla |
+| [`estres/README.md`](estres/README.md) | Pruebas de carga y estrés: perfiles, salvaguardas y cómo lanzarlas |

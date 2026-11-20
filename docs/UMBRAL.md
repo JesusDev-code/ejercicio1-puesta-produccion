@@ -4,7 +4,7 @@
 > gestionada (MSSP). Proyecto académico de *Puesta en producción segura*: ninguna empresa,
 > cliente ni servicio es real.
 >
-> Estado a 2026-10-15. En producción en un VPS propio con Dokploy.
+> Estado a 2026-11-20. En producción en un VPS propio con Dokploy.
 
 ---
 
@@ -25,9 +25,10 @@
 13. [OWASP Top 10](#13-owasp-top-10)
 14. [Despliegue](#14-despliegue)
 15. [Pruebas: unitarias, integración, E2E y CI](#15-pruebas-unitarias-integración-e2e-y-ci)
-16. [Datos de demostración](#16-datos-de-demostración)
-17. [Decisiones y contrapartidas](#17-decisiones-y-contrapartidas)
-18. [Referencia rápida](#18-referencia-rápida)
+16. [Pruebas de carga y estrés](#16-pruebas-de-carga-y-estrés)
+17. [Datos de demostración](#17-datos-de-demostración)
+18. [Decisiones y contrapartidas](#18-decisiones-y-contrapartidas)
+19. [Referencia rápida](#19-referencia-rápida)
 
 ---
 
@@ -597,6 +598,9 @@ API no publica ningún puerto: no hay otro camino que el proxy.
 - Esquemas de salida según quien pregunta: las notas internas nunca llegan al reportante.
 - Control de IDOR en cada acceso, con 404 para lo ajeno.
 - Paginación con límite máximo (100) en todos los listados.
+- **Límite global por IP** (`LIMITE_GLOBAL`, 1200 peticiones/min) en toda ruta sin límite propio,
+  con 429 y `Retry-After`. Las rutas con límite propio (login, registro, contraseñas…) conservan
+  el suyo. Quedan fuera `/salud`, la ingesta del señuelo y el stream de eventos (sección 16).
 - Búsqueda de email con `LIKE` escapado: un `%` del cliente se busca literal.
 - Errores sin trazas: la traza va al log del servidor, nunca al cliente.
 - `/docs` y `/openapi.json` desactivados en producción.
@@ -623,6 +627,7 @@ API no publica ningún puerto: no hay otro camino que el proxy.
 | PostgreSQL sin puerto publicado | `docker-compose.yml` |
 | Sin cabecera `Server` (`--no-server-header`) | `backend/Dockerfile` |
 | `JWT_SECRETO` solo llega al servicio `api` | `docker-compose.yml` |
+| Techos de CPU, memoria y procesos por servicio (`cpus`, `mem_limit`, `pids_limit`): si Umbral se satura, no arrastra a las demás aplicaciones del servidor | `docker-compose.yml` |
 
 ### Secretos
 
@@ -645,7 +650,7 @@ comprobar la versión vigente en <https://owasp.org/Top10/>.
 | **A03 Software Supply Chain Failures** | Dependencias vulnerables o comprometidas | Lockfiles (`uv.lock`, `package-lock.json`); `pip-audit --strict` y `npm audit` en CI; sensores sin dependencias; ningún SDK de terceros para la identidad; imágenes base fijadas | `.github/workflows/ci.yml` |
 | **A04 Cryptographic Failures** | Secretos o datos sensibles mal protegidos | Contraseñas con Argon2id; refresh tokens guardados solo como SHA-256; JWT con algoritmo fijado (no acepta `alg=none`); TLS en todo; token de ingesta comparado en tiempo constante; secretos fuera del repo | `backend/app/seguridad.py`, `backend/app/routers/eventos.py` |
 | **A05 Injection** | SQL, XSS, inyección en logs | ORM con parámetros enlazados; `LIKE` escapado; Angular escapa por defecto y la CSP con Trusted Types bloquea sumideros de DOM; los caracteres de control se quitan de lo que llega de internet | `backend/app/repositorios.py`, `backend/app/esquemas.py` |
-| **A06 Insecure Design** | Fallos de diseño, no de código | Registro que nace sin privilegios (cuenta pendiente); personal del MSSP decidido por rol, no por la ausencia de empresa; borrado lógico (evidencia); reporte congelado al pasar a análisis; máquina de estados con 409; el señuelo no es explotable por diseño | `backend/app/servicios/`, `senuelo/` |
+| **A06 Insecure Design** | Fallos de diseño, no de código | Registro que nace sin privilegios (cuenta pendiente); personal del MSSP decidido por rol, no por la ausencia de empresa; borrado lógico (evidencia); reporte congelado al pasar a análisis; máquina de estados con 409; el señuelo no es explotable por diseño; consumo de recursos acotado (límite global por IP y techos de CPU y memoria por contenedor, medidos con pruebas de estrés) | `backend/app/servicios/`, `senuelo/`, `backend/app/limitador.py` |
 | **A07 Authentication Failures** | Credenciales débiles, sesiones robadas | Login con 5 intentos/min y tiempo constante; mínimo 12 caracteres; refresh rotado con detección de reutilización; revocación **inmediata** por versión de sesión al cambiar o restablecer la contraseña y al desactivar; access token solo en memoria y refresh en cookie `HttpOnly`; cambiar la contraseña exige la actual (5/min) | `backend/app/servicios/auth.py`, `backend/app/servicios/usuarios.py`, `frontend/src/app/core/sesion.ts` |
 | **A08 Software or Data Integrity Failures** | Datos o código manipulados | La CI bloquea el merge si falla una comprobación; migraciones versionadas y probadas; los campos de un evento no se editan nunca, solo el triaje | `backend/tests/test_migraciones.py` |
 | **A09 Logging & Alerting Failures** | No enterarse de un ataque | Auditoría de todas las acciones sensibles con IP real; el panel resalta alertas; el señuelo informa cada 5 minutos de entregados y perdidos; logins fallidos y reutilización de tokens auditados | `backend/app/servicios/auditoria.py` |
@@ -674,6 +679,7 @@ comprobar la versión vigente en <https://owasp.org/Top10/>.
 | `MFA_OBLIGATORIO_PERSONAL` | Por defecto `false` (MFA opcional) |
 | `INGESTA_TOKEN` | Mínimo 32 caracteres. Vacía, la ingesta queda desactivada |
 | `CORS_ORIGENES` | Opcional |
+| `LIMITE_GLOBAL` | Por defecto `1200/minute`: techo por IP de las rutas sin límite propio (sección 16) |
 | `EMPRESA_SENUELO` | Por defecto `hotel-mirador` |
 | `EMPRESAS_GENERADOR` | Por defecto, los tres clientes de demo |
 
@@ -704,10 +710,11 @@ que configurar un *Volume Backup* hacia S3 en Dokploy.
 | Tipo | Herramienta | Qué prueba | Cantidad |
 |---|---|---|---|
 | **Unitarias de los sensores** | pytest | Clasificador del señuelo | 12 |
-| **Integración de la API** | pytest + httpx + BD real | Cada endpoint por HTTP, con permisos y efectos en la BD | 183 |
-| **Unitarias del front** | Vitest (`ng test`) | Sesión, interceptor, guardas, servicio de clientes, errores, utilidades | 53 |
-| **E2E** | Playwright | Flujos completos en un navegador real contra la pila entera | 22 |
+| **Integración de la API** | pytest + httpx + BD real | Cada endpoint por HTTP, con permisos y efectos en la BD | 231 |
+| **Unitarias del front** | Vitest (`ng test`) | Sesión, interceptor, guardas, servicio de clientes, errores, utilidades | 64 |
+| **E2E** | Playwright | Flujos completos en un navegador real contra la pila entera | 24 |
 | **Colección de API** | Postman / Newman | Roles, registro e invitaciones, IDOR, tokens manipulados, refresh tokens, revocación, aislamiento, rate limit | 126 peticiones, 191 comprobaciones |
+| **Carga y estrés** | Locust | Capacidad, punto de ruptura, recuperación tras un pico y limitadores, en local y en producción (sección 16) | 5 perfiles |
 | **Seguridad estática** | ruff (reglas `S`), bandit | Código de la API | — |
 | **Dependencias** | pip-audit, npm audit | Backend y front | — |
 
@@ -739,7 +746,9 @@ Ficheros en `backend/tests/`:
 | `test_usuarios.py` | Filtros (incluido `LIKE` con comodines), altas, emails duplicados, cambio de contraseña y restablecimiento con revocación **inmediata** del access token, límite de 5/min, activar y desactivar (reactivar no resucita tokens viejos) |
 | `test_eventos.py` | Token de ingesta (sin token, incorrecto, un JWT de admin no vale), limpieza y truncado, IP inválida, tamaño de lote, filtros, resumen y tramos, triaje, SSE solo para admin, incidencia desde evento |
 | `test_migraciones.py` | Las migraciones coinciden con los modelos; el downgrade deja la BD vacía |
-| `test_plataforma.py` | Salud, cabeceras de seguridad, CORS permitido y rechazado, error 422, prefijo `/api` |
+| `test_mfa.py` | Alta con QR que no se activa hasta confirmar, login en dos pasos, desfase de un paso y no más, códigos de un solo uso y de recuperación, bloqueo tras cinco fallos, el desafío no sirve como token, secreto cifrado, restablecimiento por un admin |
+| `test_oauth.py` | PKCE (vector de la RFC 7636), `state` y cookie del flujo (login CSRF), email verificado, identidad buscada por sujeto y no por email, vincular y desvincular con prueba fresca, el OAuth no se salta el MFA |
+| `test_plataforma.py` | Salud, cabeceras de seguridad, CORS permitido y rechazado, error 422, prefijo `/api`, límite global por IP (429 con `Retry-After`, `/salud` exenta, el login conserva su límite propio) |
 | `test_demo.py` | Semilla idempotente, reparto por clientes, completado de una BD sembrada antes |
 
 **Sin red.** Todo es local: el helper `cabeceras()` inicia sesión con `POST /auth/login` contra
@@ -813,7 +822,135 @@ En cada push y pull request:
 
 ---
 
-## 16. Datos de demostración
+## 16. Pruebas de carga y estrés
+
+Las pruebas de la sección 15 responden a **¿funciona?**. Estas responden a **¿aguanta?**:
+cuántos usuarios soporta la API, qué se rompe primero, si se recupera después de un pico y si
+los limitadores frenan una inundación sin tirar la aplicación. Se reparten entre los dos
+despliegues:
+
+- **Local**: se busca el límite. Rampa hasta que algo rompe.
+- **Producción**: solo se confirma. El servidor es compartido con otras aplicaciones, así que
+  allí nunca se busca el punto de ruptura.
+
+Herramienta: **Locust**, en `estres/` (ver [`estres/README.md`](../estres/README.md)).
+
+### Perfiles
+
+| Perfil | Dónde | Qué hace |
+|---|---|---|
+| `carga` | local | 20 usuarios realistas durante 3 minutos (clientes, analistas y admin) |
+| `estres` | local | +20 usuarios cada 30 s hasta que salta el corte automático |
+| `pico` | local | Ingesta de eventos: 5 sensores, 100 de golpe durante 30 s y vuelta a 5 |
+| `limitador` | local y producción | Fuerza bruta al login e inundación de una ruta sin límite propio desde una sola IP |
+| `confirmacion` | producción | Rampa lenta a 20 usuarios, solo lecturas, 5 minutos |
+
+### Salvaguardas de la propia herramienta
+
+Una herramienta de carga mal usada es una denegación de servicio. Por eso:
+
+- **Lista cerrada de objetivos**: `local` (siempre `127.0.0.1`) o `produccion`. No acepta otra URL.
+- **Topes de producción fijados en el código**, no en parámetros: 20 usuarios, uno nuevo por
+  segundo, 300 s. Los perfiles `estres` y `pico` no existen en producción.
+- **Corte automático** si el p95 o la proporción de errores de los últimos 10 s superan el
+  umbral (local: 2000 ms / 5 %; producción: 1500 ms / 2 %).
+- **Vigilante de vecinos** (obligatorio en producción): comprueba cada 10 s que las demás
+  aplicaciones del servidor responden. Si alguna ya va mal, la prueba no empieza; si se degrada
+  dos veces seguidas, se para.
+- **En producción, solo lecturas** con cuentas de una empresa dedicada y **sin credenciales de
+  admin**. Las cuentas se desactivan al terminar.
+- Las credenciales de prueba se generan aleatorias en un fichero fuera del repositorio.
+
+### Resultados en local
+
+Equipo de desarrollo con Docker. Locust corre en la misma máquina que la API.
+
+| Perfil | Resultado |
+|---|---|
+| `carga` | 1442 peticiones, **0 errores**, p95 de **44 ms** |
+| `estres` | Escala de forma lineal hasta **260-270 usuarios** (~105 peticiones/s, p95 < 300 ms). Con 280 el p95 llega a 3,9 s y salta el corte |
+| `pico` | 72.740 eventos ingestados con **0 errores**. p95 de hasta 783 ms durante la ráfaga y **vuelta a ~45 ms en 10-20 s** |
+| `limitador` | Login: 401 hasta el límite y después 429. Inundación: 429 al pasar de 1200/min. **Ningún 5xx** |
+
+![Rampa de estrés en local: peticiones por segundo y p95 frente a usuarios](img/estres/rampa-local.svg)
+
+![Pico de ingesta en local: p95 durante la ráfaga y la recuperación](img/estres/pico-local.svg)
+
+**Cuello de botella: el proceso único de uvicorn.** Justo antes del corte, el contenedor de la
+API estaba al 96 % de CPU (un núcleo entero) mientras PostgreSQL rondaba el 50 %. Un solo
+proceso de Python no usa más de un núcleo. La mejora natural es lanzar varios *workers*, pero
+exige mover los contadores del limitador a Redis: hoy viven en memoria y cada proceso llevaría
+los suyos.
+
+### Resultados en producción
+
+| Perfil | Resultado |
+|---|---|
+| `confirmacion` | 1859 peticiones en 5 min con 20 usuarios (~7/s), **0 errores**, p50 59 ms, **p95 71 ms**, p99 180 ms. El p95 se mantuvo plano (65-76 ms) con 10 y con 20 usuarios |
+| `limitador` | ~39 peticiones/s desde una IP durante 90 s: login cortado con 429 tras el límite, inundación cortada con 429 al pasar de 1200/min, **ningún 5xx** y p95 de ~65 ms |
+
+El vigilante no registró ningún aviso: las demás aplicaciones del servidor respondieron con
+normalidad durante y después de las pruebas.
+
+### Protección frente a denegación de servicio
+
+Tres medidas, cada una frente a un problema distinto:
+
+| Medida | Frente a qué | Cómo se ha comprobado |
+|---|---|---|
+| **Límite propio en login, registro y contraseñas** (5/min por IP) | Fuerza bruta | Perfil `limitador` y `test_auth.py` |
+| **Límite global por IP** (1200/min) en el resto de rutas | Una sola IP que inunda la API | Perfil `limitador` y `test_plataforma.py` |
+| **Techos de CPU, memoria y procesos por contenedor** | Que una saturación de Umbral afecte al resto del servidor, o que el *OOM killer* del kernel mate un proceso ajeno | `memory.max` y `cpu.max` leídos dentro del contenedor en producción |
+
+**Por qué 1200 y no menos.** Una clase o una oficina salen a internet con una sola IP pública,
+así que el límite tiene que dejar trabajar a muchas personas a la vez desde la misma IP. Se midió
+con un navegador real (`frontend/medicion/`): cada rol navegando con clics durante 2 minutos.
+
+| Rol y ritmo | Máximo en 60 s |
+|---|---|
+| Admin, una acción cada ~4 s | 20 |
+| Analista, una acción cada ~4 s | 21 |
+| Usuario, una acción cada ~4 s | 40 |
+| Admin con prisa, una acción cada ~2 s | 39 |
+
+Con unas 40 peticiones por minuto en el peor caso, 1200 dejan trabajar a la vez a **unas 30
+personas detrás de una misma IP**. Y una sola IP no puede pasar de 20 peticiones/s, alrededor de
+una quinta parte de lo que la API aguanta.
+
+**La IP no se puede falsear.** Se comprobó en producción enviando intentos de login con una
+cabecera `X-Forwarded-For` distinta en cada uno: el límite los contó todos como la IP real y
+cortó igual. El proxy de entrada no deja pasar esa cabecera cuando la envía el cliente.
+
+**Lo que no cubre.** Un límite por IP frena a un atacante con una IP, no a un ataque distribuido
+desde miles. Contra ese caso la defensa está en la red: la protección anti-DDoS del proveedor del
+servidor o un CDN delante de la aplicación.
+
+### Límites de estas mediciones
+
+- El equipo local no es el servidor: los ~270 usuarios del punto de ruptura no se trasladan tal
+  cual a producción. Además, Locust compartía CPU con la API.
+- La medición de peticiones por minuto se hizo con el servidor de desarrollo de Angular. Las
+  llamadas a la API son las mismas que las del build de producción.
+- En producción la empresa de pruebas no tiene incidencias (solo lecturas), así que el detalle de
+  una incidencia no aparece en la prueba de confirmación.
+- La inspección HTTPS de un antivirus en el equipo de pruebas añade latencia a cada petición: se
+  desactivó durante las pruebas en producción.
+
+### Cómo repetirlas
+
+```bash
+cd estres && uv sync
+uv run python preparar.py local                  # cuentas de prueba (pide un admin)
+ESTRES_PERFIL=carga uv run locust --headless --csv resultados/carga
+# producción: ESTRES_OBJETIVO=produccion ESTRES_PERFIL=confirmacion (exige ESTRES_VIGILAR)
+
+cd frontend
+npx playwright test -c playwright.medicion.config.ts   # peticiones por minuto por rol
+```
+
+---
+
+## 17. Datos de demostración
 
 `python -m app.cli sembrar-demo` es idempotente. Crea:
 
@@ -834,7 +971,7 @@ datos de clientes expuesta…), cada una con su historial de estados, notas y au
 
 ---
 
-## 17. Decisiones y contrapartidas
+## 18. Decisiones y contrapartidas
 
 | Decisión | Se gana | Se pierde o se asume |
 |---|---|---|
@@ -850,7 +987,7 @@ datos de clientes expuesta…), cada una con su historial de estados, notas y au
 
 ---
 
-## 18. Referencia rápida
+## 19. Referencia rápida
 
 ### Endpoints
 
