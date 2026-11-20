@@ -7,6 +7,9 @@ Se reparten entre los dos despliegues:
 - **Producción**: solo se confirma. El VPS es compartido con Dokploy y otras aplicaciones, así que
   aquí nunca se busca el punto de ruptura.
 
+**Son pruebas puntuales**: se hicieron una vez y no están en la CI, para no cargar un servidor
+compartido en cada cambio. Resultados en [`docs/UMBRAL.md` §16](../docs/UMBRAL.md#16-pruebas-de-carga-y-estrés).
+
 ## Perfiles
 
 | Perfil | Dónde | Qué hace | Qué responde |

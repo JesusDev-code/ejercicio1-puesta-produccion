@@ -144,9 +144,10 @@ Lo más cómodo: base de datos y API con `docker compose up -d`, y el frontend c
 
 ## Testing
 
-Seis niveles, de lo más aislado a lo más completo. Los cuatro primeros corren en la CI en cada
-push; la colección de Postman y las pruebas de estrés se lanzan a mano, porque necesitan una API
-desplegada y, en el caso del estrés, decidir cuándo cargarla.
+Seis niveles, de lo más aislado a lo más completo. Los cinco primeros corren en la CI en cada
+push. Las pruebas de estrés fueron **puntuales**: se hicieron una vez, en local y en producción,
+para medir la capacidad, y no se repiten de forma automática para no cargar el servidor, que
+comparte con otras aplicaciones.
 
 | Nivel | Herramienta | Dónde | Qué prueba | Nº |
 |---|---|---|---|---|
@@ -220,6 +221,7 @@ Cómo se mitiga cada categoría del OWASP Top 10:2025:
 ```
 calidad-y-tests ──┬──► imagen ─────────────┐
                   ├──► senuelo ────────────┤
+                  ├──► postman ────────────┤
 frontend ─────────┴──► e2e ────────────────┴──► deploy   (solo push a main)
 ```
 
@@ -229,6 +231,7 @@ frontend ─────────┴──► e2e ─────────
 | `imagen` | Build de la imagen de la API y comprobación de que no corre como root |
 | `frontend` | npm audit → Vitest → build de producción → imagen nginx sin root |
 | `senuelo` | Build de la imagen de los sensores sin root |
+| `postman` | API y BD con el compose local y el limitador **activo** → admin desechable → colección completa con Newman |
 | `e2e` | Suite de Playwright completa. Si falla, sube informe, trazas y logs de cada servicio |
 | `deploy` | Solo en push a `main` y si **todo** lo anterior pasa: despliega el compose vía API de Dokploy |
 

@@ -136,6 +136,43 @@ jobs:
       - name: La imagen no corre como root
         run: test "$(docker run --rm --entrypoint id senuelo-incidentes:ci -u)" != "0"
 
+  # Colección de Postman contra la API real con el limitador ACTIVO (la pila de los E2E lo apaga).
+  # Todo dentro del runner: compose local con sus secretos de desarrollo y un admin desechable.
+  postman:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: calidad-y-tests
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: API y base de datos (compose local)
+        run: docker compose up -d --build --wait api
+
+      - name: Admin desechable
+        run: |
+          clave="$(openssl rand -hex 24)"
+          echo "::add-mask::$clave"
+          echo "ADMIN_CONTRASENA=$clave" >> "$GITHUB_ENV"
+          # crear-admin pide la contraseña dos veces; sin terminal, getpass la lee de la entrada
+          printf '%s\n%s\n' "$clave" "$clave" | docker compose exec -T api python -m app.cli crear-admin admin@example.com
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Colección (Newman)
+        run: >-
+          npx --yes newman@6.2.2 run postman/api-incidentes.postman_collection.json
+          -e postman/local.postman_environment.json
+          --env-var admin_email=admin@example.com
+          --env-var "admin_contrasena=$ADMIN_CONTRASENA"
+
+      - name: Logs de la API si algo falla
+        if: failure()
+        run: docker compose logs api
+
   # Punta a punta: navegador real -> front de producción con la CSP de nginx -> API real con su
   # auth propia (JWT + cookie de refresco) -> BD SQLite desechable. No toca ningún servicio externo.
   e2e:
@@ -191,7 +228,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [calidad-y-tests, imagen, frontend, senuelo, e2e]
+    needs: [calidad-y-tests, imagen, frontend, senuelo, e2e, postman]
     environment: production
     # Un despliegue a medias no se cancela porque llegue otro push.
     concurrency:

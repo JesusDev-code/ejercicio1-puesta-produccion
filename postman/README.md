@@ -20,6 +20,12 @@ acceso como Bearer.
 El login admite 5 intentos por minuto e IP. La colección lleva la cuenta y, cuando haría falta un
 sexto, **espera** a que se renueve la ventana: por eso tarda algo más de un minuto.
 
+## En la CI
+
+El job `postman` de `.github/workflows/ci.yml` la ejecuta en cada push: levanta la API y la base
+de datos con el compose local (limitador activo), crea un admin desechable con una contraseña
+aleatoria y lanza la colección con Newman. Si falla, no se despliega.
+
 ## Ejecutar en local
 
 Contra una API con el limitador activo y un admin creado (desde la raíz del repo):

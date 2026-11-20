@@ -815,7 +815,9 @@ En cada push y pull request:
 4. **Imagen del señuelo**: build y comprobación de que no corre como root.
 5. **E2E**: la suite de Playwright completa. Si falla, sube el informe, las trazas y los logs de
    cada servicio como artefacto.
-6. **Deploy** (solo en push a `main`, y solo si los cinco anteriores pasan): llama a la API de
+6. **Postman**: levanta la API y la BD con el compose local y el limitador **activo** (la pila de
+   los E2E lo desactiva), crea un admin desechable y ejecuta la colección completa con Newman.
+7. **Deploy** (solo en push a `main`, y solo si los seis anteriores pasan): llama a la API de
    Dokploy para desplegar el compose. El auto-deploy de Dokploy está **desactivado**: si no, cada
    push llegaría a producción aunque la CI fallara, y los controles serían un aviso, no una
    barrera.
@@ -834,6 +836,10 @@ despliegues:
   allí nunca se busca el punto de ruptura.
 
 Herramienta: **Locust**, en `estres/` (ver [`estres/README.md`](../estres/README.md)).
+
+Son pruebas **puntuales**: se hicieron una vez (noviembre de 2026) y **no forman parte de la CI**.
+Repetirlas en cada cambio cargaría un servidor compartido sin aportar nada nuevo; se vuelven a
+lanzar solo si cambia algo que afecte a la capacidad (workers, límites, infraestructura).
 
 ### Perfiles
 
