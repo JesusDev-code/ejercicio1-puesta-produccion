@@ -108,6 +108,14 @@ def main() -> None:
         print(f"  {rol:<9} {email}")
 
     destino = Path(__file__).with_name(f".env.{objetivo.nombre}")
+    # ESTRES_VIGILAR (las URLs de las demás apps del VPS) no es una credencial, pero tampoco va
+    # al repo, que es público: vive en este fichero y se conserva al regenerarlo
+    if destino.exists():
+        lineas += [
+            linea
+            for linea in destino.read_text(encoding="utf-8").splitlines()
+            if linea.startswith("ESTRES_VIGILAR=")
+        ]
     # Solo legible por el propietario desde que se crea (en Linux/macOS; en Windows mandan las
     # ACL de la carpeta del usuario)
     fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
