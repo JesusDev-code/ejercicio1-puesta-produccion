@@ -260,8 +260,14 @@ no, los controles serían un aviso, no una barrera. El job `deploy` usa los secr
 
 Cada ejecución termina con un informe corto del estado del proyecto: qué pasos han ido bien,
 cuántas pruebas pasan por tipo, cobertura, dependencias vulnerables, actualizaciones de
-Dependabot pendientes y commits de la última semana. Se ve en la página de la ejecución
-(*Summary*) y se descarga como `informe.md` en el artefacto `informe`.
+Dependabot pendientes y commits de la última semana.
+
+El informe no se guarda en el repositorio: queda en cada ejecución. Para verlo:
+
+1. Pestaña **Actions** del repositorio.
+2. Última ejecución del workflow **CI** (la semanal aparece como `schedule`).
+3. En **Summary**, bajo el diagrama de jobs, está el informe completo.
+4. En **Artifacts**, `informe` lo descarga como `informe.md` (se conserva 30 días).
 
 No usa IA. Cada job deja sus resultados en formatos estándar (JUnit, JSON de cobertura, JSON de
 pip-audit y npm audit) y [`scripts/informe.py`](scripts/informe.py), solo con la biblioteca

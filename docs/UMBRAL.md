@@ -824,7 +824,9 @@ En cada push y pull request:
 
 8. **Informe** (siempre, al final): `scripts/informe.py` reúne los resultados de los jobs
    anteriores (JUnit, cobertura, pip-audit, npm audit, PR de Dependabot y git log) en un resumen
-   corto que se publica en la página de la ejecución y como artefacto. Es determinista y no usa IA.
+   corto. Es determinista y no usa IA. No se guarda en el repositorio: se consulta en
+   **Actions → ejecución del workflow CI → Summary**, y se descarga como `informe.md` en el
+   artefacto `informe`, que se conserva 30 días.
 
 La CI completa, informe incluido, se repite cada lunes a las 6:30 UTC aunque no haya push.
 
