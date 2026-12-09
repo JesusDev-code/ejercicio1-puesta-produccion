@@ -1,0 +1,39 @@
+version: 2
+
+# Actualizaciones automáticas: Dependabot abre un PR por cada versión nueva y la CI lo valida.
+# Nada llega a producción sin que una persona fusione el PR.
+updates:
+  - package-ecosystem: uv
+    directories: ["/backend", "/estres"]
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "fix(deps)"
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      angular:
+        patterns: ["@angular/*", "@angular-devkit/*"]
+    commit-message:
+      prefix: "fix(deps)"
+
+  - package-ecosystem: docker
+    directories: ["/backend", "/frontend", "/senuelo"]
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "fix(deps)"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "ci"

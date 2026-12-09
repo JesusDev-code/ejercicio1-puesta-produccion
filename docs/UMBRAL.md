@@ -647,7 +647,7 @@ comprobar la versión vigente en <https://owasp.org/Top10/>.
 |---|---|---|---|
 | **A01 Broken Access Control** | Ver o tocar lo que no es tuyo (IDOR, escalada) | Permisos centralizados en los servicios; 404 para lo ajeno; aislamiento por empresa **antes** del rol; filtro de empresa forzado para clientes; rol leído de la BD en cada petición; esquemas de entrada sin `rol`, `estado` ni `reportante_id` | `backend/app/servicios/incidentes.py`, `backend/tests/test_empresas.py` |
 | **A02 Security Misconfiguration** | Valores por defecto inseguros, información de más | `/docs` desactivado en producción; errores sin trazas; CSP, HSTS, `nosniff` y `DENY`; CORS con lista blanca; sin cabecera `Server`; contenedores de solo lectura y sin capabilities; la API no arranca con un `JWT_SECRETO` corto | `backend/app/main.py`, `frontend/nginx/cabeceras-seguridad.conf`, `docker-compose.yml` |
-| **A03 Software Supply Chain Failures** | Dependencias vulnerables o comprometidas | Lockfiles (`uv.lock`, `package-lock.json`); `pip-audit --strict` y `npm audit` en CI; sensores sin dependencias; ningún SDK de terceros para la identidad; imágenes base fijadas | `.github/workflows/ci.yml` |
+| **A03 Software Supply Chain Failures** | Dependencias vulnerables o comprometidas | Lockfiles (`uv.lock`, `package-lock.json`); `pip-audit --strict` y `npm audit` en CI y cada semana aunque no haya cambios; Dependabot abre PR con las versiones nuevas; sensores sin dependencias; ningún SDK de terceros para la identidad; imágenes base fijadas | `.github/workflows/ci.yml`, `.github/workflows/dependencias.yml`, `.github/dependabot.yml` |
 | **A04 Cryptographic Failures** | Secretos o datos sensibles mal protegidos | Contraseñas con Argon2id; refresh tokens guardados solo como SHA-256; JWT con algoritmo fijado (no acepta `alg=none`); TLS en todo; token de ingesta comparado en tiempo constante; secretos fuera del repo | `backend/app/seguridad.py`, `backend/app/routers/eventos.py` |
 | **A05 Injection** | SQL, XSS, inyección en logs | ORM con parámetros enlazados; `LIKE` escapado; Angular escapa por defecto y la CSP con Trusted Types bloquea sumideros de DOM; los caracteres de control se quitan de lo que llega de internet | `backend/app/repositorios.py`, `backend/app/esquemas.py` |
 | **A06 Insecure Design** | Fallos de diseño, no de código | Registro que nace sin privilegios (cuenta pendiente); personal del MSSP decidido por rol, no por la ausencia de empresa; borrado lógico (evidencia); reporte congelado al pasar a análisis; máquina de estados con 409; el señuelo no es explotable por diseño; consumo de recursos acotado (límite global por IP y techos de CPU y memoria por contenedor, medidos con pruebas de estrés) | `backend/app/servicios/`, `senuelo/`, `backend/app/limitador.py` |
@@ -716,7 +716,7 @@ que configurar un *Volume Backup* hacia S3 en Dokploy.
 | **Colección de API** | Postman / Newman | Roles, registro e invitaciones, IDOR, tokens manipulados, refresh tokens, revocación, aislamiento, rate limit | 126 peticiones, 191 comprobaciones |
 | **Carga y estrés** | Locust | Capacidad, punto de ruptura, recuperación tras un pico y limitadores, en local y en producción (sección 16) | 5 perfiles |
 | **Seguridad estática** | ruff (reglas `S`), bandit | Código de la API | — |
-| **Dependencias** | pip-audit, npm audit | Backend y front | — |
+| **Dependencias** | pip-audit, npm audit, Dependabot | Backend, estrés y front, en cada push y cada semana | — |
 
 ```bash
 cd backend
@@ -821,6 +821,15 @@ En cada push y pull request:
    Dokploy para desplegar el compose. El auto-deploy de Dokploy está **desactivado**: si no, cada
    push llegaría a producción aunque la CI fallara, y los controles serían un aviso, no una
    barrera.
+
+Además, el análisis de dependencias no depende de que alguien haga push:
+
+- **`dependencias.yml`**: cada lunes a las 6:00 UTC (y cuando cambia un lockfile o se lanza a
+  mano) ejecuta `pip-audit --strict` sobre el lockfile de `backend` y de `estres`, y `npm audit`
+  sobre el front. Si falla, GitHub avisa por correo.
+- **Dependabot** (`.github/dependabot.yml`): cada lunes abre PR con las versiones nuevas de uv,
+  npm, las imágenes base de Docker y las GitHub Actions. La CI valida cada PR y nada se fusiona
+  sin revisión humana.
 
 ---
 

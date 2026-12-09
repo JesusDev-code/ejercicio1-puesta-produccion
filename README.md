@@ -201,6 +201,7 @@ Pruebas de estrés, resultados y gráficas: [`docs/UMBRAL.md` §16](docs/UMBRAL.
 | pip-audit `--strict` | Vulnerabilidades en dependencias (SCA) | backend |
 | npm audit | Vulnerabilidades en dependencias de runtime, nivel alto | frontend |
 | Lockfiles | Builds reproducibles | `backend/uv.lock`, `frontend/package-lock.json` |
+| Dependabot | PR automáticos con las versiones nuevas | uv, npm, imágenes Docker y GitHub Actions |
 
 ```bash
 cd backend
@@ -211,6 +212,20 @@ uv run pip-audit --strict
 
 Cómo se mitiga cada categoría del OWASP Top 10:2025:
 [`docs/UMBRAL.md` §13](docs/UMBRAL.md#13-owasp-top-10).
+
+### Análisis de dependencias automatizado
+
+Auditar solo en cada push deja un hueco: un CVE que se publica cuando nadie toca el repo no lo
+detecta nadie. Por eso el análisis se ejecuta de tres formas:
+
+| Cuándo | Qué | Dónde |
+|---|---|---|
+| Cada push y pull request | pip-audit (backend) y npm audit (front), y bloquean el deploy si fallan | [`ci.yml`](.github/workflows/ci.yml) |
+| Cada lunes a las 6:00 UTC, si cambia un lockfile o a mano | pip-audit de `backend` y `estres` sobre su lockfile, y npm audit del front | [`dependencias.yml`](.github/workflows/dependencias.yml) |
+| Cada lunes | Dependabot abre un PR por cada versión nueva; la CI lo valida y una persona lo fusiona | [`dependabot.yml`](.github/dependabot.yml) |
+
+Si la ejecución programada falla, GitHub avisa por correo. Para lanzarla a mano:
+`gh workflow run dependencias.yml`.
 
 ---
 

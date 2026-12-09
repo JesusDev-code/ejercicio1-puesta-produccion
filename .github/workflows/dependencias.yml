@@ -1,0 +1,61 @@
+name: Dependencias
+
+# Auditoría de dependencias (SCA) programada. La CI ya audita en cada push, pero un CVE publicado
+# cuando nadie toca el repo no lo vería nadie: esto lo comprueba cada lunes aunque no haya cambios.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+  push:
+    paths:
+      - "**/uv.lock"
+      - "**/package-lock.json"
+      - ".github/workflows/dependencias.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        proyecto: [backend, estres]
+    defaults:
+      run:
+        working-directory: ${{ matrix.proyecto }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.21"
+
+      # Se audita el lockfile tal cual, con hashes y sin instalar nada.
+      - name: Exportar el lockfile
+        run: uv export --frozen --all-groups --no-emit-project --format requirements-txt -o requisitos.txt
+
+      - name: pip-audit
+        run: uvx pip-audit --strict --disable-pip -r requisitos.txt
+
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: npm audit (dependencias de runtime)
+        run: npm audit --omit=dev --audit-level=high
