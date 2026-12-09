@@ -214,7 +214,7 @@ jobs:
 
       - name: Informe y logs si algo falla
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: informe-e2e
           path: |
