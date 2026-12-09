@@ -16,7 +16,10 @@ export default defineConfig({
   forbidOnly: !!process.env['CI'],
   timeout: 30_000,
   expect: { timeout: 10_000 },
-  reporter: process.env['CI'] ? [['github'], ['html', { open: 'never' }]] : 'list',
+  // En CI, el JUnit alimenta el informe del proyecto (scripts/informe.py).
+  reporter: process.env['CI']
+    ? [['github'], ['html', { open: 'never' }], ['junit', { outputFile: '../resultados/e2e.xml' }]]
+    : 'list',
   use: {
     baseURL: `http://127.0.0.1:${PUERTOS.web}`,
     trace: 'retain-on-failure',
