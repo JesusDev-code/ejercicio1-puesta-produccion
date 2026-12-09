@@ -15,7 +15,7 @@ COPY src ./src
 RUN npx ng build
 
 # ---- Etapa 2: solo estáticos y nginx sin privilegios (uid 101, puerto 8080) ----
-FROM nginxinc/nginx-unprivileged:1.31.6-alpine
+FROM nginxinc/nginx-unprivileged:1.31.7-alpine
 
 COPY --chown=root:root nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY --chown=root:root nginx/cabeceras-seguridad.conf /etc/nginx/cabeceras-seguridad.conf
