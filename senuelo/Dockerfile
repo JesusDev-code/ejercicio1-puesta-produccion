@@ -2,7 +2,7 @@
 
 # Solo librería estándar de Python: no se instala ni una dependencia. La imagen es diminuta
 # y la superficie de ataque, mínima.
-FROM python:3.12-slim-bookworm
+FROM python:3.13-slim-bookworm
 
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
