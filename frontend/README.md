@@ -1,6 +1,6 @@
 # Frontend — consola web de Umbral
 
-SPA en **Angular 21** (componentes *standalone*, señales y `OnPush`) con la web pública de
+SPA en **Angular 22** (componentes *standalone*, señales y `OnPush`) con la web pública de
 Kaelum Security y la consola de Umbral. En producción la sirve un nginx sin privilegios con una
 CSP estricta.
 

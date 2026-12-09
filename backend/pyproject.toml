@@ -3,7 +3,7 @@ name = "api-incidentes"
 version = "0.1.0"
 description = "API REST para la gestión de incidentes de ciberseguridad"
 readme = "README.md"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.13,<3.14"
 dependencies = [
     "alembic>=1.20.0",
     "argon2-cffi>=25.1.0",
@@ -26,7 +26,7 @@ package = false
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S", "ASYNC"]
@@ -47,7 +47,7 @@ addopts = "-p no:cacheprovider"
 
 [tool.coverage.run]
 source = ["app"]
-# El motor clásico (ctrace) pierde líneas tras los `await` en Python 3.12
+# El motor clásico (ctrace) pierde líneas tras los `await` desde Python 3.12
 core = "sysmon"
 omit = ["app/cli.py"]
 

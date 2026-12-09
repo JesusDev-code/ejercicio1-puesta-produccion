@@ -20,9 +20,9 @@ invitación por empresa y auditoría de todas las acciones sensibles.
 
 | | |
 |---|---|
-| **Backend** | Python 3.12 · FastAPI · SQLAlchemy 2 async · Alembic · PostgreSQL 17 · uv |
-| **Frontend** | Angular 21 (standalone, señales) · TypeScript 5.9 · nginx sin privilegios |
-| **Sensores** | Python 3.12, solo librería estándar |
+| **Backend** | Python 3.13 · FastAPI · SQLAlchemy 2 async · Alembic · PostgreSQL 17 · uv |
+| **Frontend** | Angular 22 (standalone, señales) · TypeScript 6.0 · nginx sin privilegios |
+| **Sensores** | Python 3.13, solo librería estándar |
 | **Infraestructura** | Docker Compose · Dokploy + Traefik (TLS Let's Encrypt) · GitHub Actions |
 
 ---
@@ -134,9 +134,9 @@ Para la interfaz web en local, arranca el frontend con `npm start` (ver
 
 | Componente | Requisitos | Arranque | Detalle |
 |---|---|---|---|
-| Backend | Python 3.12, [uv](https://docs.astral.sh/uv/), PostgreSQL | `cd backend && uv sync && uv run alembic upgrade head && uv run uvicorn app.main:app --reload` | [`backend/README.md`](backend/README.md) |
-| Frontend | Node 22 | `cd frontend && npm ci && npm start` → `http://localhost:4200` | [`frontend/README.md`](frontend/README.md) |
-| Sensores | Python 3.12 | `cd senuelo && MODO=generador API_URL=… INGESTA_TOKEN=… python arranque.py` | [`senuelo/README.md`](senuelo/README.md) |
+| Backend | Python 3.13, [uv](https://docs.astral.sh/uv/), PostgreSQL | `cd backend && uv sync && uv run alembic upgrade head && uv run uvicorn app.main:app --reload` | [`backend/README.md`](backend/README.md) |
+| Frontend | Node 24 (mínimo 22.22.3) | `cd frontend && npm ci && npm start` → `http://localhost:4200` | [`frontend/README.md`](frontend/README.md) |
+| Sensores | Python 3.13 | `cd senuelo && MODO=generador API_URL=… INGESTA_TOKEN=… python arranque.py` | [`senuelo/README.md`](senuelo/README.md) |
 
 Lo más cómodo: base de datos y API con `docker compose up -d`, y el frontend con `npm start`.
 

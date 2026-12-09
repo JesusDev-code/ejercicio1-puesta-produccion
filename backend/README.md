@@ -4,7 +4,7 @@ API REST de Umbral: autenticación propia (JWT + refresh tokens rotados), cuatro
 aislamiento multiempresa, ciclo de vida de incidencias, ingesta de eventos de los sensores y
 auditoría.
 
-**Stack:** Python 3.12 · FastAPI · SQLAlchemy 2 async (asyncpg) · Alembic · Pydantic ·
+**Stack:** Python 3.13 · FastAPI · SQLAlchemy 2 async (asyncpg) · Alembic · Pydantic ·
 PyJWT · argon2-cffi · slowapi · uvicorn · gestionado con [uv](https://docs.astral.sh/uv/).
 
 Todos los comandos de este documento se ejecutan **desde `backend/`**.

@@ -172,7 +172,7 @@ dependencias.py Quién eres (token) y qué rol necesitas
 
 | Tecnología | Versión | Para qué |
 |---|---|---|
-| Python | 3.12 | Lenguaje |
+| Python | 3.13 | Lenguaje |
 | FastAPI | ≥ 0.142 | API REST asíncrona |
 | SQLAlchemy (async) + asyncpg | ≥ 2.1 | ORM y driver de PostgreSQL |
 | Alembic | ≥ 1.20 | Migraciones (`0001` a `0007`) |
@@ -187,7 +187,7 @@ dependencias.py Quién eres (token) y qué rol necesitas
 
 | Tecnología | Versión | Para qué |
 |---|---|---|
-| Angular | 21 | SPA con componentes *standalone*, señales y `OnPush` |
+| Angular | 22 | SPA con componentes *standalone*, señales y `OnPush` |
 | Angular CDK | 21 | Overlays de los desplegables |
 | RxJS | 7.8 | Peticiones HTTP |
 | TypeScript | 5.9 | Lenguaje |
@@ -208,7 +208,7 @@ divisorias y glifos animados de fondo.
 
 ### Sensores
 
-Python 3.12 con **solo la librería estándar** (`http.server`, `urllib`, `re`): ninguna
+Python 3.13 con **solo la librería estándar** (`http.server`, `urllib`, `re`): ninguna
 dependencia de terceros que mantener ni auditar.
 
 ---
