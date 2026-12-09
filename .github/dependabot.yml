@@ -19,6 +19,11 @@ updates:
     groups:
       angular:
         patterns: ["@angular/*", "@angular-devkit/*"]
+    ignore:
+      # @angular/build 21 solo admite vitest 4 (peer ^4.0.8): la 5 rompe `npm ci`.
+      # Quitar cuando una versión de Angular admita vitest 5.
+      - dependency-name: vitest
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "fix(deps)"
 
