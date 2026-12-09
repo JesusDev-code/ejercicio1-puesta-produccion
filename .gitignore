@@ -36,3 +36,7 @@ estres/.env.*
 !estres/.env.example
 # Resultados de Locust: se documentan en docs/, no se suben en crudo
 estres/resultados/
+
+# Resultados de los tests para el informe (los genera la CI)
+/resultados/
+/informe.md
