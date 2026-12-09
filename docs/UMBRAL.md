@@ -822,6 +822,14 @@ En cada push y pull request:
    push llegaría a producción aunque la CI fallara, y los controles serían un aviso, no una
    barrera.
 
+8. **Informe** (siempre, al final): `scripts/informe.py` reúne los resultados de los jobs
+   anteriores (JUnit, cobertura, pip-audit, npm audit, PR de Dependabot y git log) en un resumen
+   corto. Es determinista y no usa IA. No se guarda en el repositorio: se consulta en
+   **Actions → ejecución del workflow CI → Summary**, y se descarga como `informe.md` en el
+   artefacto `informe`, que se conserva 30 días.
+
+La CI completa, informe incluido, se repite cada lunes a las 6:30 UTC aunque no haya push.
+
 Además, el análisis de dependencias no depende de que alguien haga push:
 
 - **`dependencias.yml`**: cada lunes a las 6:00 UTC (y cuando cambia un lockfile o se lanza a

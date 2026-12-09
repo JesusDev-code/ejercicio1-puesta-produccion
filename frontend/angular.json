@@ -108,6 +108,14 @@
             "include": [
               "src/**/*.spec.ts"
             ]
+          },
+          "configurations": {
+            "ci": {
+              "reporters": [
+                "default",
+                ["junit", { "outputFile": "../resultados/vitest.xml" }]
+              ]
+            }
           }
         }
       }

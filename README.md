@@ -231,13 +231,14 @@ Si la ejecución programada falla, GitHub avisa por correo. Para lanzarla a mano
 
 ## CI/CD
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) se ejecuta en cada push y pull request.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) se ejecuta en cada push y pull request, y
+cada lunes a las 6:30 UTC aunque no haya cambios.
 
 ```
 calidad-y-tests ──┬──► imagen ─────────────┐
                   ├──► senuelo ────────────┤
                   ├──► postman ────────────┤
-frontend ─────────┴──► e2e ────────────────┴──► deploy   (solo push a main)
+frontend ─────────┴──► e2e ────────────────┴──► deploy   (solo push a main) ──► informe
 ```
 
 | Job | Qué hace |
@@ -249,10 +250,33 @@ frontend ─────────┴──► e2e ─────────
 | `postman` | API y BD con el compose local y el limitador **activo** → admin desechable → colección completa con Newman |
 | `e2e` | Suite de Playwright completa. Si falla, sube informe, trazas y logs de cada servicio |
 | `deploy` | Solo en push a `main` y si **todo** lo anterior pasa: despliega el compose vía API de Dokploy |
+| `informe` | Siempre, al final: genera el informe del proyecto (ver abajo) |
 
 El auto-deploy de Dokploy está **desactivado**: el único camino a producción es pasar la CI. Si
 no, los controles serían un aviso, no una barrera. El job `deploy` usa los secrets
 `DOKPLOY_URL`, `DOKPLOY_API_KEY` y `DOKPLOY_COMPOSE_ID` del environment `production` de GitHub.
+
+### Informe del proyecto
+
+Cada ejecución termina con un informe corto del estado del proyecto: qué pasos han ido bien,
+cuántas pruebas pasan por tipo, cobertura, dependencias vulnerables, actualizaciones de
+Dependabot pendientes y commits de la última semana.
+
+El informe no se guarda en el repositorio: queda en cada ejecución. Para verlo:
+
+1. Pestaña **Actions** del repositorio.
+2. Última ejecución del workflow **CI** (la semanal aparece como `schedule`).
+3. En **Summary**, bajo el diagrama de jobs, está el informe completo.
+4. En **Artifacts**, `informe` lo descarga como `informe.md` (se conserva 30 días).
+
+No usa IA. Cada job deja sus resultados en formatos estándar (JUnit, JSON de cobertura, JSON de
+pip-audit y npm audit) y [`scripts/informe.py`](scripts/informe.py), solo con la biblioteca
+estándar de Python, los lee y rellena una plantilla. Las frases salen de reglas fijas, así que con
+los mismos datos el informe es siempre el mismo. Para generarlo en local:
+
+```bash
+NEEDS='{}' python scripts/informe.py resultados informe.md
+```
 
 ---
 
