@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, BackgroundTasks, Query, status
 
 from app.dependencias import Admin, IpCliente, Sesion, UsuarioOperativo
 from app.esquemas import (
@@ -14,6 +14,7 @@ from app.esquemas import (
     Pagina,
 )
 from app.modelos import Categoria, Estado, Incidente, Severidad, Usuario
+from app.servicios import avisos
 from app.servicios import incidentes as servicio
 
 router = APIRouter(prefix="/incidentes", tags=["incidentes"])
@@ -98,16 +99,24 @@ async def cambiar_estado(
     usuario: UsuarioOperativo,
     sesion: Sesion,
     ip: IpCliente,
+    tareas: BackgroundTasks,
 ):
     incidente = await servicio.cambiar_estado(sesion, usuario, incidente_id, datos.estado, ip)
+    tareas.add_task(avisos.cambio_de_estado, incidente.id, incidente.reportante_id, usuario.id)
     return await responder(sesion, usuario, incidente)
 
 
 @router.patch("/{incidente_id}/asignar", response_model=Respuesta)
 async def asignar(
-    incidente_id: int, datos: AsignacionEntrada, admin: Admin, sesion: Sesion, ip: IpCliente
+    incidente_id: int,
+    datos: AsignacionEntrada,
+    admin: Admin,
+    sesion: Sesion,
+    ip: IpCliente,
+    tareas: BackgroundTasks,
 ):
     incidente = await servicio.asignar(sesion, admin, incidente_id, datos.analista_id, ip)
+    tareas.add_task(avisos.incidencia_asignada, incidente.id, datos.analista_id)
     return await responder(sesion, admin, incidente)
 
 

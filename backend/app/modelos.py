@@ -230,6 +230,21 @@ class IdentidadExterna(Base):
     creada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
 
 
+class Dispositivo(Base):
+    """Un teléfono con la app que recibe avisos. No se guarda el identificador de Firebase, solo
+    su hash para reconocerlo y el ARN con el que AWS lo conoce."""
+
+    __tablename__ = "dispositivos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True)
+    hash_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    arn: Mapped[str] = mapped_column(String(512))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
+    # La app lo renueva al abrirse. Sin uso durante lo que dura una sesión, deja de recibir avisos
+    usado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
+
+
 class RegistroAuditoria(Base):
     __tablename__ = "auditoria"
 

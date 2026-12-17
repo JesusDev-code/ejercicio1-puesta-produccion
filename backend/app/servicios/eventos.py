@@ -1,4 +1,5 @@
 import random
+from collections import Counter
 from datetime import datetime, timedelta
 
 from sqlalchemy import case, delete, func, select
@@ -29,6 +30,7 @@ from app.modelos import (
 )
 from app.repositorios import RepositorioEmpresas
 from app.servicios.auditoria import auditar
+from app.servicios.avisos import SERVICIO_DEMO
 from app.tiempo_real import difusor
 
 NOMBRES_TIPO: dict[TipoEvento, str] = {
@@ -55,7 +57,10 @@ CATEGORIA_DE_TIPO: dict[TipoEvento, Categoria] = {
 _PROBABILIDAD_PURGA = 1 / 200
 
 
-async def ingestar(sesion: AsyncSession, eventos: list[EventoEntrada]) -> int:
+async def ingestar(
+    sesion: AsyncSession, eventos: list[EventoEntrada]
+) -> tuple[int, dict[int | None, int]]:
+    """Devuelve cuántos ha guardado y los críticos de cada empresa, sin los de demostración."""
     momento = ahora()
     codigos = {e.empresa for e in eventos if e.empresa}
     ids = await RepositorioEmpresas(sesion).ids_por_codigo(codigos)
@@ -81,7 +86,12 @@ async def ingestar(sesion: AsyncSession, eventos: list[EventoEntrada]) -> int:
 
     for fila in filas:
         _difundir("nuevo", fila)
-    return len(filas)
+    criticos = Counter(
+        f.empresa_id
+        for f in filas
+        if f.severidad == Severidad.critica and f.servicio != SERVICIO_DEMO
+    )
+    return len(filas), dict(criticos)
 
 
 def _difundir(clase: str, evento: EventoSeguridad) -> None:

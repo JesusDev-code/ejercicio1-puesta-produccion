@@ -8,7 +8,11 @@ from app.config import obtener_configuracion
 from app.errores import NoAutenticado
 from app.esquemas import DesafioMfa, ParTokens
 from app.modelos import TokenRefresco, Usuario, a_utc, ahora
-from app.repositorios import RepositorioTokens, RepositorioUsuarios
+from app.repositorios import (
+    RepositorioDispositivos,
+    RepositorioTokens,
+    RepositorioUsuarios,
+)
 from app.seguridad import (
     DESAFIO_MFA_MINUTOS,
     crear_desafio_mfa,
@@ -56,6 +60,8 @@ async def cerrar_sesiones(sesion: AsyncSession, usuario: Usuario) -> None:
     access tokens ya emitidos, que si no seguirían valiendo hasta caducar (15 min)."""
     await RepositorioTokens(sesion).revocar_de_usuario(usuario.id, ahora())
     usuario.version_sesion += 1
+    # Sin sesión tampoco hay avisos: los teléfonos se vuelven a registrar al entrar
+    await RepositorioDispositivos(sesion).borrar_de_usuario(usuario.id)
 
 
 async def iniciar_sesion(

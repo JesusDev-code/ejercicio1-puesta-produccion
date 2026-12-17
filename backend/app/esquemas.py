@@ -43,6 +43,12 @@ class RefrescoEntrada(Entrada):
     token_refresco: str = Field(min_length=1, max_length=256)
 
 
+class DispositivoEntrada(Entrada):
+    """Identificador que Firebase da a la app instalada en un teléfono."""
+
+    token: str = Field(min_length=20, max_length=4096, pattern=r"^[A-Za-z0-9_:.-]+$")
+
+
 class ParTokens(BaseModel):
     token_acceso: str
     token_refresco: str

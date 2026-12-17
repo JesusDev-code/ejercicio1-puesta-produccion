@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modelos import (
     Categoria,
     CodigoRecuperacion,
+    Dispositivo,
     Empresa,
     Estado,
     IdentidadExterna,
@@ -325,6 +326,52 @@ class RepositorioIdentidades:
             .order_by(IdentidadExterna.proveedor)
         )
         return list(await self.sesion.scalars(consulta))
+
+
+class RepositorioDispositivos:
+    def __init__(self, sesion: AsyncSession):
+        self.sesion = sesion
+
+    async def por_hash(self, hash_token: str) -> Dispositivo | None:
+        return await self.sesion.scalar(
+            select(Dispositivo).where(Dispositivo.hash_token == hash_token)
+        )
+
+    async def de_usuario(self, usuario_id: int) -> list[Dispositivo]:
+        """Del más reciente al más antiguo."""
+        return list(
+            await self.sesion.scalars(
+                select(Dispositivo)
+                .where(Dispositivo.usuario_id == usuario_id)
+                .order_by(Dispositivo.usado_en.desc(), Dispositivo.id.desc())
+            )
+        )
+
+    async def arns_vigentes(self, usuarios: Select, desde: datetime) -> list[str]:
+        """Los de esos usuarios que pueden entrar hoy: cuenta activa y empresa activa."""
+        return list(
+            await self.sesion.scalars(
+                select(Dispositivo.arn)
+                .join(Usuario, Usuario.id == Dispositivo.usuario_id)
+                .outerjoin(Empresa, Empresa.id == Usuario.empresa_id)
+                .where(
+                    Dispositivo.usuario_id.in_(usuarios),
+                    Dispositivo.usado_en > desde,
+                    Usuario.activo.is_(True),
+                    or_(Usuario.empresa_id.is_(None), Empresa.activa.is_(True)),
+                )
+                .distinct()
+            )
+        )
+
+    async def borrar_de_usuario(self, usuario_id: int) -> None:
+        await self.sesion.execute(delete(Dispositivo).where(Dispositivo.usuario_id == usuario_id))
+
+    async def borrar_sin_uso(self, desde: datetime) -> None:
+        await self.sesion.execute(delete(Dispositivo).where(Dispositivo.usado_en <= desde))
+
+    async def borrar_por_arn(self, arns: list[str]) -> None:
+        await self.sesion.execute(delete(Dispositivo).where(Dispositivo.arn.in_(arns)))
 
 
 class RepositorioAuditoria:
