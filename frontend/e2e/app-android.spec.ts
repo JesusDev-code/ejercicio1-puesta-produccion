@@ -33,9 +33,17 @@ test.use({
 const index = () => readFileSync(join(DIST, 'index.html'), 'utf8');
 const apiProduccion = () => /connect-src (https:[^;]+);/.exec(index())![1];
 
+/** El estado del teléfono simulado. `dedo`: si al pedir la huella se pone la correcta. */
+interface Nativo {
+  token: string | null;
+  huella: boolean;
+  abierto: boolean;
+  dedo: boolean;
+}
+
 /** Deja la app lista en la página. Devuelve el contenido del almacén nativo simulado. */
-async function prepararApp(page: Page): Promise<{ token: string | null }> {
-  const almacen: { token: string | null } = { token: null };
+async function prepararApp(page: Page): Promise<Nativo> {
+  const almacen: Nativo = { token: null, huella: false, abierto: true, dedo: true };
   const produccion = apiProduccion();
   // Ninguna prueba debe llegar a la API de producción
   await page.route(`${produccion}/**`, (ruta) => ruta.abort());
@@ -52,25 +60,47 @@ async function prepararApp(page: Page): Promise<{ token: string | null }> {
   });
   await page.exposeFunction('almacenE2E', (accion: string, valor?: string) => {
     if (accion === 'guardar') almacen.token = valor ?? null;
-    if (accion === 'borrar') almacen.token = null;
-    return almacen.token;
+    if (accion === 'borrar') Object.assign(almacen, { token: null, huella: false });
+    if (accion === 'estadoHuella') return { disponible: true, activa: almacen.huella };
+    const pide = accion === 'activarHuella' || accion === 'desactivarHuella' || (accion === 'leer' && almacen.huella && !almacen.abierto);
+    if (pide && !almacen.dedo) return { bloqueada: true };
+    if (pide) almacen.abierto = true;
+    if (accion === 'activarHuella') almacen.huella = true;
+    if (accion === 'desactivarHuella') almacen.huella = false;
+    return { valor: almacen.token };
   });
   // El puente nativo, como lo deja Capacitor en el WebView antes de cargar la página
   await page.addInitScript(() => {
     const w = window as unknown as Record<string, unknown>;
     const llamar = (accion: string, valor?: string) =>
-      (w['almacenE2E'] as (accion: string, valor?: string) => Promise<string | null>)(accion, valor);
+      (w['almacenE2E'] as (accion: string, valor?: string) => Promise<{ bloqueada?: boolean }>)(accion, valor);
     w['androidBridge'] = {};
     w['Capacitor'] = {
       PluginHeaders: [
-        { name: 'AlmacenSeguro', methods: ['leer', 'guardar', 'borrar'].map((name) => ({ name, rtype: 'promise' })) },
+        {
+          name: 'AlmacenSeguro',
+          methods: [
+            ...['leer', 'guardar', 'borrar', 'estadoHuella', 'activarHuella', 'desactivarHuella'].map((name) => ({ name, rtype: 'promise' })),
+            { name: 'addListener' },
+            { name: 'removeListener' },
+          ],
+        },
+        { name: 'Configuracion', methods: [{ name: 'avisos', rtype: 'promise' }] },
+        {
+          name: 'PushNotifications',
+          methods: [
+            ...['requestPermissions', 'createChannel', 'register', 'unregister'].map((name) => ({ name, rtype: 'promise' })),
+            { name: 'addListener' },
+            { name: 'removeListener' },
+          ],
+        },
         {
           name: 'App',
           methods: [{ name: 'addListener' }, { name: 'removeListener' }, { name: 'minimizeApp', rtype: 'promise' }],
         },
       ],
-      nativeCallback: (_complemento: string, metodo: string, _opciones: unknown, aviso: () => void) => {
-        if (metodo === 'addListener') w['pulsarAtras'] = aviso;
+      nativeCallback: (_complemento: string, metodo: string, opciones: { eventName?: string }, aviso: () => void) => {
+        if (metodo === 'addListener') w[`evento:${opciones.eventName}`] = aviso;
         return Promise.resolve('1');
       },
       nativePromise: async (complemento: string, metodo: string, opciones?: { valor?: string }) => {
@@ -78,15 +108,24 @@ async function prepararApp(page: Page): Promise<{ token: string | null }> {
           w['minimizada'] = metodo === 'minimizeApp';
           return undefined;
         }
-        const valor = await llamar(metodo, opciones?.valor);
-        return metodo === 'leer' ? { valor } : undefined;
+        if (complemento === 'Configuracion') return { disponible: true };
+        if (complemento === 'PushNotifications') {
+          if (metodo === 'register') (w['evento:registration'] as (t: object) => void)({ value: 'telefono-de-prueba-0123456789' });
+          return metodo === 'requestPermissions' ? { receive: 'granted' } : undefined;
+        }
+        const r = await llamar(metodo, opciones?.valor);
+        if (r.bloqueada) throw Object.assign(new Error('Cancelada'), { code: 'BLOQUEADA' });
+        return r;
       },
     };
   });
   return almacen;
 }
 
-const atras = (page: Page) => page.evaluate(() => (window as unknown as { pulsarAtras: () => void }).pulsarAtras());
+/** Lanza en la página un evento de los que manda Android. */
+const evento = (page: Page, nombre: string, datos?: unknown) =>
+  page.evaluate(([n, d]) => (window as unknown as Record<string, (d: unknown) => void>)[`evento:${n}`](d), [nombre, datos] as const);
+const atras = (page: Page) => evento(page, 'backButton');
 
 /** Nada se sale de la pantalla por la derecha. Con CAPTURAS=carpeta, guarda además una imagen. */
 async function sinCortes(page: Page, nombre: string): Promise<void> {
@@ -230,4 +269,63 @@ test('sin red avisa, y al abrir sin red no pide la contraseña', async ({ page }
   await reintentar.click();
   await page.waitForURL(/\/incidentes$/);
   await expect(page.getByText(/^Sin conexión\./)).toBeHidden();
+});
+
+test('el bloqueo con huella tapa la app y al ponerla se sigue en la misma pantalla', async ({ page }) => {
+  const telefono = await prepararApp(page);
+  await entrarEnApp(page, CUENTAS.ibarra, /\/incidentes$/);
+  await menu(page, 'Cuenta');
+  await page.getByRole('button', { name: 'Activar el bloqueo' }).click();
+  await expect(page.getByRole('button', { name: 'Quitar el bloqueo' })).toBeVisible();
+
+  // Dos minutos en segundo plano y quien la abre no es la dueña
+  Object.assign(telefono, { abierto: false, dedo: false });
+  await evento(page, 'bloqueada');
+  await expect(page.getByRole('heading', { name: 'Umbral está bloqueado' })).toBeVisible();
+  await expect(page.getByText(CUENTAS.ibarra)).toBeHidden();
+  await sinCortes(page, 'bloqueada');
+
+  telefono.dedo = true;
+  await page.getByRole('button', { name: 'Desbloquear' }).click();
+  await expect(page.getByRole('heading', { name: 'Mi cuenta' })).toBeVisible();
+
+  // Cerrarla del todo y abrirla: también pide la huella
+  Object.assign(telefono, { abierto: false, dedo: false });
+  await page.goto('https://localhost/');
+  await expect(page.getByRole('heading', { name: 'Umbral está bloqueado' })).toBeVisible();
+  telefono.dedo = true;
+  await page.getByRole('button', { name: 'Desbloquear' }).click();
+  await page.waitForURL(/\/incidentes$/);
+
+  // Sin la huella siempre queda la contraseña
+  Object.assign(telefono, { abierto: false, dedo: false });
+  await evento(page, 'bloqueada');
+  await page.getByRole('button', { name: 'Entrar con la contraseña' }).click();
+  await expect(page).toHaveURL('https://localhost/login');
+  expect(telefono.token).toBeNull();
+});
+
+test('tocar un aviso abre la incidencia, y sin AWS la app explica que no hay avisos', async ({ page }) => {
+  await prepararApp(page);
+  await entrarEnApp(page, CUENTAS.ibarra, /\/incidentes$/);
+  await menu(page, 'Reportar');
+  const titulo = unico('Incidencia para el aviso');
+  await page.getByLabel('Título').fill(titulo);
+  await page.getByRole('radio', { name: /Alta/ }).check();
+  await page.getByRole('combobox', { name: 'Categoría' }).click();
+  await page.getByRole('option').first().click();
+  await page.getByLabel('Descripción').fill('Prueba de apertura desde un aviso');
+  await page.getByRole('button', { name: /Enviar reporte/ }).click();
+  await expect(page).toHaveURL(/\/incidentes\/\d+$/);
+  const id = new URL(page.url()).pathname.split('/').pop();
+
+  await menu(page, 'Cuenta');
+  await page.getByRole('button', { name: 'Activar los avisos' }).click();
+  await expect(page.getByText('El servidor no tiene los avisos activados.')).toBeVisible();
+
+  await evento(page, 'pushNotificationActionPerformed', {
+    actionId: 'tap',
+    notification: { id: '1', data: { tipo: 'incidencia', id, 'google.sent_time': 1 } },
+  });
+  await expect(page.getByRole('heading', { name: titulo })).toBeVisible();
 });

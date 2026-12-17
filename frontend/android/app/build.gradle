@@ -13,8 +13,9 @@ android {
     defaultConfig {
         applicationId "io.github.jesusdevcode.umbral"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // La publicación los pone desde la etiqueta de git (app-android.yml)
+        versionCode((findProperty('versionApp.codigo') ?: '1') as int)
+        versionName((findProperty('versionApp.nombre') ?: '1.0') as String)
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -28,8 +29,21 @@ android {
         textReport = true
         warningsAsErrors = false
     }
+    // La clave de firma nunca está en el repositorio: llega por variables de entorno
+    def almacenFirma = System.getenv('UMBRAL_FIRMA_FICHERO')
+    signingConfigs {
+        if (almacenFirma) {
+            publicacion {
+                storeFile file(almacenFirma)
+                storePassword System.getenv('UMBRAL_FIRMA_CLAVE')
+                keyAlias 'umbral'
+                keyPassword System.getenv('UMBRAL_FIRMA_CLAVE')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (almacenFirma) signingConfig signingConfigs.publicacion
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -40,6 +54,7 @@ dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.biometric:biometric:$androidxBiometricVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"

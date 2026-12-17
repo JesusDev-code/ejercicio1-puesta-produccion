@@ -4,9 +4,32 @@ import { PLATAFORMA } from './plataforma';
 
 /** Guarda el token de refresco cuando no hay cookie que lo haga (app de Android). */
 export interface AlmacenRefresco {
+  /** Con el bloqueo por huella activo, la pide. Si no se pone, falla con `SesionBloqueada`. */
   leer(): Promise<string | null>;
   guardar(token: string): Promise<void>;
   borrar(): Promise<void>;
+}
+
+/** Bloqueo del token de refresco con la huella o la cara. */
+export interface Huella {
+  estado(): Promise<{ disponible: boolean; activa: boolean }>;
+  activar(): Promise<void>;
+  desactivar(): Promise<void>;
+  /** La app ha pasado un rato en segundo plano y el token se ha vuelto a cerrar. */
+  alBloquear(accion: () => void): void;
+}
+
+/** Avisos con la app cerrada. */
+export interface AvisosMovil {
+  /** Falso si la app se compiló sin la configuración de Firebase. */
+  disponibles(): Promise<boolean>;
+  /** Pide el permiso de Android si hace falta. */
+  permitir(): Promise<boolean>;
+  /** Identificador de este teléfono para recibir avisos. */
+  identificador(): Promise<string>;
+  /** Invalida el identificador: aunque el servidor no se entere, deja de recibir. */
+  olvidar(): Promise<void>;
+  alTocar(accion: (datos: Record<string, unknown>) => void): void;
 }
 
 /** Lo que solo existe en un teléfono. */
@@ -14,6 +37,8 @@ export interface Movil {
   alPulsarAtras(accion: () => void): void;
   /** Deja la app en segundo plano, como hace Android en la primera pantalla. */
   minimizar(): void;
+  huella: Huella;
+  avisos: AvisosMovil;
 }
 
 /** Lo que cambia entre la web y la app. Cada compilación trae su propio `plataforma.ts`. */

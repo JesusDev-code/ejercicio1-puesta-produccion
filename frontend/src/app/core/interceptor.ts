@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, switchMap, tap, throwError } from 'rxjs';
 
+import { SesionBloqueada } from './bloqueo';
 import { Conexion } from './conexion';
 import { ENTORNO } from './entorno';
 import { Sesion } from './sesion';
@@ -35,6 +36,11 @@ export const interceptorApi: HttpInterceptorFn = (req, next) => {
         catchError((fallo: unknown) => {
           // Sin red no se sabe si la sesión sigue viva: no se cierra por perder la cobertura
           if (fallo instanceof HttpErrorResponse && fallo.status === 0) return throwError(() => fallo);
+          // No ha puesto la huella: la sesión sigue guardada y se enseña la pantalla de bloqueo
+          if (fallo instanceof SesionBloqueada) {
+            sesion.bloquear();
+            return throwError(() => error);
+          }
           sesion.limpiar();
           void router.navigate(['/login'], { queryParams: { caducada: 1 } });
           return throwError(() => error);

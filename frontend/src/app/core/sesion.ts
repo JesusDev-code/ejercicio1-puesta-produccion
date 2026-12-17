@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, defer, finalize, firstValueFrom, from, map, shareReplay } from 'rxjs';
 
+import { SesionBloqueada } from './bloqueo';
 import { AlmacenRefresco, ENTORNO } from './entorno';
 import { DesafioMfa, ParTokens, TokenAcceso, Usuario } from './modelos';
 
@@ -30,6 +31,12 @@ export class Sesion {
   readonly esGestor = computed(() => this.usuario()?.rol === 'gestor');
   /** La app arrancó sin red: hay un token guardado, pero no se ha podido comprobar. */
   readonly sinComprobar = signal(false);
+  /** La app está cerrada con la huella. El token sigue guardado, pero no se puede leer sin ella. */
+  readonly bloqueada = signal(false);
+  /** Cuántas veces se ha abierto la sesión: cambia al entrar, al arrancar y al desbloquear. */
+  readonly aperturas = signal(0);
+  /** Lo que haya que deshacer antes de salir, con la sesión todavía abierta. */
+  antesDeSalir: (() => Promise<void>) | null = null;
   /** Recién registrada y sin empresa: la consola entera le está cerrada. */
   readonly pendiente = computed(() => this.usuario()?.pendiente === true);
   /** Personal sin MFA: hasta activarlo, la consola le está cerrada. */
@@ -49,7 +56,7 @@ export class Sesion {
     );
     if ('mfa_requerido' in r) return r.desafio;
     await this.guardar(r);
-    await this.cargarUsuario();
+    await this.abrir();
     return null;
   }
 
@@ -58,7 +65,12 @@ export class Sesion {
       this.http.post<TokenAcceso | ParTokens>(`${this.rutas}/mfa`, { desafio, codigo }),
     );
     await this.guardar(r);
+    await this.abrir();
+  }
+
+  private async abrir(): Promise<void> {
     await this.cargarUsuario();
+    this.aperturas.update((n) => n + 1);
   }
 
   /**
@@ -80,10 +92,12 @@ export class Sesion {
   async restaurar(): Promise<void> {
     try {
       await firstValueFrom(this.refrescar());
-      await this.cargarUsuario();
+      await this.abrir();
+      this.bloqueada.set(false);
       this.sinComprobar.set(false);
     } catch (e) {
       this.limpiar();
+      this.bloqueada.set(e instanceof SesionBloqueada);
       // En la app el token sigue guardado: pedir la contraseña por falta de cobertura sobra
       this.sinComprobar.set(this.almacen !== null && e instanceof HttpErrorResponse && e.status === 0);
     }
@@ -95,10 +109,18 @@ export class Sesion {
     return usuario;
   }
 
+  /** Cierra la sesión en pantalla sin borrar el token, hasta que se ponga la huella. */
+  bloquear(): void {
+    this.limpiar();
+    this.bloqueada.set(true);
+  }
+
   async salir(): Promise<void> {
+    if (this.antesDeSalir) await this.antesDeSalir().catch(() => undefined);
     try {
-      // En la web el token va en la cookie; en la app hay que mandarlo
-      const cuerpo = this.almacen ? { token_refresco: await this.almacen.leer() } : null;
+      // En la web el token va en la cookie; en la app hay que mandarlo. Con la app bloqueada no se
+      // puede leer para revocarlo: se borra del teléfono y nadie más lo tiene
+      const cuerpo = this.almacen ? { token_refresco: this.bloqueada() ? null : await this.almacen.leer() } : null;
       if (!cuerpo || cuerpo.token_refresco) {
         await firstValueFrom(this.http.post(`${this.rutas}/logout`, cuerpo));
       }
@@ -107,6 +129,7 @@ export class Sesion {
     } finally {
       await this.almacen?.borrar().catch(() => undefined);
       this.limpiar();
+      this.bloqueada.set(false);
     }
   }
 

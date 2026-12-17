@@ -30,6 +30,12 @@
 
         </activity>
 
+        <!-- El teléfono no se registra en Firebase hasta que la persona activa los avisos -->
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_aviso" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/aviso" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="avisos" />
+
     </application>
 
 </manifest>

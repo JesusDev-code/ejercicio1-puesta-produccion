@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 
+import { SesionBloqueada } from './bloqueo';
 import { AlmacenRefresco, ENTORNO } from './entorno';
 import { interceptorApi, interceptorOrigen } from './interceptor';
 import { Sesion } from './sesion';
@@ -96,6 +97,38 @@ describe('Sesion en la app de Android', () => {
     await rechazado;
     expect(sesion.sinComprobar()).toBe(false);
     expect(guardado).toBeNull();
+  });
+
+  it('sin la huella queda bloqueada y conserva el token; al ponerla se abre', async () => {
+    guardado = 'refresco-1';
+    const leer = almacen.leer;
+    almacen.leer = () => Promise.reject(new SesionBloqueada());
+    await sesion.restaurar();
+    expect(sesion.bloqueada()).toBe(true);
+    expect(sesion.sinComprobar()).toBe(false);
+    expect(guardado).toBe('refresco-1');
+
+    almacen.leer = leer;
+    const abierta = sesion.restaurar();
+    await turno();
+    backend.expectOne(`${API}/api/auth/refrescar`).flush(PAR);
+    await turno();
+    backend.expectOne(`${API}/api/usuarios/yo`).flush(USUARIO);
+    await abierta;
+    expect(sesion.bloqueada()).toBe(false);
+    expect(sesion.autenticado()).toBe(true);
+    expect(sesion.aperturas()).toBe(1);
+  });
+
+  it('salir con la app bloqueada no pide la huella y borra el token', async () => {
+    guardado = 'refresco-1';
+    almacen.leer = () => Promise.reject(new SesionBloqueada());
+    await sesion.restaurar();
+    const leer = vi.spyOn(almacen, 'leer');
+    await sesion.salir();
+    expect(leer).not.toHaveBeenCalled();
+    expect(guardado).toBeNull();
+    expect(sesion.bloqueada()).toBe(false);
   });
 
   it('salir revoca el token en la API y lo borra del teléfono, también sin red', async () => {

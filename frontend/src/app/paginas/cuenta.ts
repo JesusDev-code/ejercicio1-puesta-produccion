@@ -10,11 +10,12 @@ import { PROVEEDORES, ProveedorOAuth, ROLES } from '../core/modelos';
 import { Sesion } from '../core/sesion';
 import { MINIMO_CONTRASENA, coinciden } from '../core/validadores';
 import { PanelMfa } from '../ui/panel-mfa';
+import { PanelTelefono } from '../ui/panel-telefono';
 
 @Component({
   selector: 'app-cuenta',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, DatePipe, PanelMfa],
+  imports: [ReactiveFormsModule, DatePipe, PanelMfa, PanelTelefono],
   template: `
     <div class="pila">
       <header class="textos">
@@ -99,7 +100,9 @@ import { PanelMfa } from '../ui/panel-mfa';
       <div class="columnas">
         <app-panel-mfa class="mitad" />
 
-        @if (!enApp) {
+        @if (enApp) {
+          <app-panel-telefono class="mitad" />
+        } @else {
         <section aria-labelledby="c-vinculos" class="cristal tarjeta vinculos mitad">
           <div class="textos-seguridad">
             <span class="etiqueta-mono">ACCESO EXTERNO</span>
