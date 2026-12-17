@@ -200,7 +200,9 @@ Pruebas de estrés, resultados y gráficas: [`docs/UMBRAL.md` §16](docs/UMBRAL.
 | bandit | Análisis estático de seguridad (SAST) | `backend/app` |
 | pip-audit `--strict` | Vulnerabilidades en dependencias (SCA) | backend |
 | npm audit | Vulnerabilidades de nivel alto: las de runtime bloquean, las de desarrollo avisan | frontend |
-| Trivy | Vulnerabilidades altas y críticas con parche en las imágenes Docker, incluidos los paquetes del sistema | API, front y señuelo |
+| Trivy | Vulnerabilidades altas y críticas con parche en las imágenes Docker, incluidos los paquetes del sistema | API, front y señuelo (bloquea); PostgreSQL (avisa) |
+| CycloneDX (generado con Trivy) | Inventario de componentes (SBOM) | Código y las cuatro imágenes |
+| Grype | Segunda opinión sobre vulnerabilidades, a partir de los SBOM (avisa) | Código y las cuatro imágenes |
 | Lockfiles | Builds reproducibles | `backend/uv.lock`, `frontend/package-lock.json` |
 | Dependabot | PR automáticos con las versiones nuevas | uv, npm, imágenes Docker y GitHub Actions |
 
@@ -221,12 +223,29 @@ detecta nadie. Por eso el análisis se ejecuta de tres formas:
 
 | Cuándo | Qué | Dónde |
 |---|---|---|
-| Cada push y pull request, y cada lunes | pip-audit (backend), npm audit (front) y Trivy (las tres imágenes), y bloquean el deploy si fallan | [`ci.yml`](.github/workflows/ci.yml) |
+| Cada push y pull request, y cada lunes | pip-audit (backend), npm audit (front) y Trivy (las tres imágenes), y bloquean el deploy si fallan. Además, SBOM y Grype, que solo avisan | [`ci.yml`](.github/workflows/ci.yml) |
 | Cada lunes a las 6:00 UTC, si cambia un lockfile o a mano | pip-audit de `backend` y `estres` sobre su lockfile, y npm audit del front, también de las dependencias de desarrollo (solo aviso) | [`dependencias.yml`](.github/workflows/dependencias.yml) |
 | Cada lunes | Dependabot abre un PR por cada versión nueva; la CI lo valida y una persona lo fusiona | [`dependabot.yml`](.github/dependabot.yml) |
 
 Si la ejecución programada falla, GitHub avisa por correo. Para lanzarla a mano:
 `gh workflow run dependencias.yml`.
+
+### Inventario de componentes (SBOM)
+
+Cada ejecución de la CI genera la lista completa de lo que lleva Umbral, con nombre, versión y
+licencia cuando se conoce, en [CycloneDX](https://cyclonedx.org/), un formato estándar de OWASP. Hay
+uno del código (dependencias de Python y JavaScript) y uno por imagen. Cuando se publica una
+vulnerabilidad nueva, permite saber si afecta sin volver a construir nada.
+
+Para descargarlos: pestaña **Actions**, ejecución de **CI**, artefacto `sbom` (se conserva 90 días).
+En local, con [Trivy](https://trivy.dev/) y [Grype](https://github.com/anchore/grype) instalados:
+
+```bash
+trivy fs --format cyclonedx --output sbom-codigo.cdx.json .
+grype sbom:sbom-codigo.cdx.json
+```
+
+Por qué dos analizadores, y qué pasa con PostgreSQL: [`docs/UMBRAL.md` §15](docs/UMBRAL.md#15-pruebas-unitarias-integración-e2e-y-ci).
 
 ---
 
@@ -237,7 +256,7 @@ cada lunes a las 6:30 UTC aunque no haya cambios.
 
 ```
 calidad-y-tests ──┬──► imagen ─────────────┐
-                  ├──► senuelo ────────────┤
+                  ├──► senuelo ────────────┤   (con imagen y frontend: sbom)
                   ├──► postman ────────────┤
                   ├──► rendimiento ────────┤
 frontend ─────────┴──► e2e ────────────────┴──► deploy   (solo push a main) ──► informe
@@ -249,6 +268,7 @@ frontend ─────────┴──► e2e ─────────
 | `imagen` | Build de la imagen de la API, comprobación de que no corre como root y análisis con Trivy |
 | `frontend` | npm audit → Vitest → build de producción → imagen nginx sin root → Trivy |
 | `senuelo` | Build de la imagen de los sensores sin root → Trivy |
+| `sbom` | Inventario de componentes en CycloneDX del código y de las cuatro imágenes → Grype sobre cada uno → Trivy sobre PostgreSQL. No bloquea el despliegue |
 | `postman` | API y BD con el compose local y el limitador **activo** → admin desechable → colección completa con Newman |
 | `rendimiento` | API y BD con el compose local y el limitador apagado → 40 usuarios de Locust durante 75 s. Falla si el p95 pasa de 500 ms, la mediana de una ruta de 400 ms o los errores del 1 % |
 | `e2e` | Suite de Playwright completa. Si falla, sube informe, trazas y logs de cada servicio |
@@ -273,7 +293,7 @@ El informe no se guarda en el repositorio: queda en cada ejecución. Para verlo:
 4. En **Artifacts**, `informe` lo descarga como `informe.md` (se conserva 30 días).
 
 No usa IA. Cada job deja sus resultados en formatos estándar (JUnit, JSON de cobertura, JSON de
-pip-audit, npm audit y Trivy, CSV de Locust) y [`scripts/informe.py`](scripts/informe.py), solo con la biblioteca
+pip-audit, npm audit, Trivy y Grype, SBOM de CycloneDX, CSV de Locust) y [`scripts/informe.py`](scripts/informe.py), solo con la biblioteca
 estándar de Python, los lee y rellena una plantilla. Las frases salen de reglas fijas, así que con
 los mismos datos el informe es siempre el mismo. Para generarlo en local:
 
