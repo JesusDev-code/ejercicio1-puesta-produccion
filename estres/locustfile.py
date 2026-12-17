@@ -15,7 +15,7 @@ import gevent
 from locust import HttpUser, LoadTestShape, between, constant, events, task
 from locust.runners import STATE_STOPPED, STATE_STOPPING, LocalRunner
 
-from objetivos import objetivo_actual
+from objetivos import PRESUPUESTO_CI, objetivo_actual
 from salvaguardas import Corte, Ventana, comprobar_vecino, vigilar_umbrales, vigilar_vecinos
 from sesion import ErrorDeSesion, SesionCompartida
 
@@ -250,6 +250,8 @@ NAVEGACION = _con_sesion(Cliente, Analista, Admin)
 PERFILES = {
     # Uso normal: ¿va bien con la carga esperada?
     "carga": [(180, 20, 2, NAVEGACION)],
+    # Integración continua: corto, en cada push y con presupuesto (PRESUPUESTO_CI)
+    "ci": [(75, 40, 4, NAVEGACION)],
     # Rampa de 20 en 20 cada 30 s hasta que el corte automático marque el punto de ruptura
     "estres": [(30 * (i + 1), 20 * (i + 1), 10, NAVEGACION) for i in range(25)],
     # Base, ráfaga de ingesta y vuelta a la base: ¿se recupera?
@@ -312,6 +314,9 @@ def al_iniciar(environment, **_):
             )
     if PERFIL in ("carga", "estres", "confirmacion") and not NAVEGACION:
         raise SystemExit("Faltan cuentas: ejecuta preparar.py (ver README)")
+    if PERFIL == "ci" and len(NAVEGACION) < 3:
+        # Con una cuenta de menos la prueba pasaría sin medir las rutas de ese rol
+        raise SystemExit("El perfil ci necesita las tres cuentas: ejecuta preparar.py")
 
 
 @events.request.add_listener
@@ -341,6 +346,37 @@ def al_empezar(environment, **_):
         gevent.spawn(vigilar_vecinos, environment, vecinos, CORTE)
 
 
+def _cumple_presupuesto(environment) -> bool:
+    """Compara el resultado de la prueba con PRESUPUESTO_CI y registra cada incumplimiento."""
+    total = environment.stats.total
+    p95 = total.get_response_time_percentile(0.95) or 0
+    log.info(
+        "Presupuesto: %d peticiones (mín. %d) · p95 %d ms (máx. %d) · errores %.2f%% (máx. %.0f%%)",
+        total.num_requests,
+        PRESUPUESTO_CI.min_peticiones,
+        p95,
+        PRESUPUESTO_CI.max_p95_ms,
+        total.fail_ratio * 100,
+        PRESUPUESTO_CI.max_errores * 100,
+    )
+    fallos = []
+    if total.num_requests < PRESUPUESTO_CI.min_peticiones:
+        fallos.append("muy pocas peticiones")
+    if p95 > PRESUPUESTO_CI.max_p95_ms:
+        fallos.append("p95 por encima del máximo")
+    if total.fail_ratio > PRESUPUESTO_CI.max_errores:
+        fallos.append("demasiados errores")
+    for ruta in environment.stats.entries.values():
+        if ruta.median_response_time > PRESUPUESTO_CI.max_mediana_ruta_ms:
+            fallos.append(f"{ruta.name}: mediana de {ruta.median_response_time} ms")
+    if environment.runner.exceptions:
+        # Un usuario simulado que falla deja de recorrer su ruta: no se habría medido todo
+        fallos.append("excepciones en los usuarios simulados")
+    for fallo in fallos:
+        log.error("Presupuesto incumplido: %s", fallo)
+    return not fallos
+
+
 @events.quitting.add_listener
 def al_terminar(environment, **_):
     if CORTE.motivo:
@@ -348,6 +384,9 @@ def al_terminar(environment, **_):
         # En el perfil de estrés el corte por umbral es el resultado buscado, no un fallo
         buscado = PERFIL == "estres" and not CORTE.motivo.startswith(("vecino", "antes"))
         environment.process_exit_code = 0 if buscado else 2
+    elif PERFIL == "ci":
+        # Siempre explícito: por defecto Locust sale con 1 ante un solo error suelto
+        environment.process_exit_code = 0 if _cumple_presupuesto(environment) else 1
     if PERFIL == "limitador":
         for comprobacion, cuenta in LIMITADOR.items():
             log.info("Limitador %s: %s", comprobacion, cuenta)

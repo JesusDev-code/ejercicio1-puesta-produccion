@@ -1,7 +1,8 @@
 """Informe del estado del proyecto a partir de los resultados de la CI.
 
 No usa IA ni dependencias externas: lee los ficheros que dejan las herramientas (JUnit, JSON de
-cobertura, pip-audit y npm audit, PR de Dependabot y git log) y rellena una plantilla de Markdown.
+cobertura, pip-audit, npm audit y Trivy, CSV de Locust, PR de Dependabot y git log) y rellena una
+plantilla de Markdown.
 Las frases informales salen de reglas fijas: con los mismos datos, el informe es siempre igual.
 
 Uso: python3 scripts/informe.py <carpeta-de-resultados> <salida.md>
@@ -10,6 +11,7 @@ Variables de entorno (las pone la CI): NEEDS, EVENTO, RAMA, COMMIT, URL_EJECUCIO
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import sys
@@ -27,10 +29,11 @@ ESTADOS = {
 
 JOBS = [
     ("calidad-y-tests", "Backend: lint, SAST, dependencias y tests"),
-    ("imagen", "Imagen de la API sin root"),
+    ("imagen", "Imagen de la API: sin root y sin CVE graves con parche"),
     ("frontend", "Frontend: dependencias, tests y build"),
-    ("senuelo", "Imagen del señuelo sin root"),
+    ("senuelo", "Imagen del señuelo: sin root y sin CVE graves con parche"),
     ("postman", "Colección de la API (Newman)"),
+    ("rendimiento", "Rendimiento (Locust)"),
     ("e2e", "End-to-end (Playwright)"),
     ("deploy", "Despliegue en producción"),
 ]
@@ -127,6 +130,24 @@ def seccion_tests(carpeta: Path) -> list[str]:
     return lineas
 
 
+def seccion_rendimiento(carpeta: Path) -> list[str]:
+    lineas = ["## Rendimiento", ""]
+    try:
+        with (carpeta / "locust_stats.csv").open(encoding="utf-8", newline="") as f:
+            total = next(fila for fila in csv.DictReader(f) if fila["Name"] == "Aggregated")
+        peticiones, errores = total["Request Count"], total["Failure Count"]
+        ritmo, p95 = float(total["Requests/s"]), total["95%"]
+    except (OSError, StopIteration, KeyError, ValueError):
+        return [*lineas, "Sin datos de la prueba de carga."]
+    cifra = f"{ritmo:.1f}".replace(".", ",")
+    return [
+        *lineas,
+        "| Peticiones | Errores | Peticiones/s | p95 (ms) |",
+        "|---:|---:|---:|---:|",
+        f"| {peticiones} | {errores} | {cifra} | {p95} |",
+    ]
+
+
 def vulnerables_python(datos: dict) -> tuple[int, list[str]]:
     paquetes = [d for d in datos.get("dependencies", []) if "skip_reason" not in d]
     lineas = []
@@ -152,12 +173,29 @@ def vulnerables_npm(datos: dict) -> tuple[int, list[str]]:
     return paquetes, lineas
 
 
+def vulnerables_imagen(datos: dict) -> tuple[str, list[str]]:
+    """Trivy solo lista lo vulnerable, así que no hay total de paquetes auditados."""
+    paquetes: dict[tuple, set] = {}
+    for resultado in datos.get("Results") or []:
+        for vuln in resultado.get("Vulnerabilities") or []:
+            clave = (vuln["PkgName"], vuln["InstalledVersion"])
+            paquetes.setdefault(clave, set()).add(vuln["VulnerabilityID"])
+    imagen = datos.get("ArtifactName", "imagen")
+    return "—", [
+        f"- `{nombre} {version}` en `{imagen}`: {len(ids)} vulnerabilidades graves con parche"
+        for (nombre, version), ids in sorted(paquetes.items())
+    ]
+
+
 def seccion_dependencias(carpeta: Path) -> list[str]:
     filas = ["| Proyecto | Herramienta | Paquetes auditados | Vulnerables |", "|---|---|---:|---:|"]
     detalle: list[str] = []
     fuentes = [
         ("pip-audit.json", "Backend", "pip-audit", vulnerables_python),
         ("npm-audit.json", "Frontend (runtime)", "npm audit", vulnerables_npm),
+        ("trivy-api.json", "Imagen de la API", "Trivy", vulnerables_imagen),
+        ("trivy-web.json", "Imagen del front", "Trivy", vulnerables_imagen),
+        ("trivy-senuelo.json", "Imagen del señuelo", "Trivy", vulnerables_imagen),
     ]
     for fichero, proyecto, herramienta, analizar in fuentes:
         datos = leer_json(carpeta / fichero)
@@ -244,6 +282,7 @@ def generar(carpeta: Path) -> str:
         seccion_veredicto(needs),
         seccion_pipeline(needs),
         seccion_tests(carpeta),
+        seccion_rendimiento(carpeta),
         seccion_dependencias(carpeta),
         seccion_actualizaciones(carpeta),
         seccion_cambios(carpeta),

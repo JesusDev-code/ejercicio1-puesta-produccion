@@ -144,10 +144,10 @@ Lo más cómodo: base de datos y API con `docker compose up -d`, y el frontend c
 
 ## Testing
 
-Seis niveles, de lo más aislado a lo más completo. Los cinco primeros corren en la CI en cada
-push. Las pruebas de estrés fueron **puntuales**: se hicieron una vez, en local y en producción,
-para medir la capacidad, y no se repiten de forma automática para no cargar el servidor, que
-comparte con otras aplicaciones.
+Seis niveles, de lo más aislado a lo más completo, y todos corren en la CI en cada push. Del
+último, la CI ejecuta una prueba de carga corta contra una API levantada en el propio runner, que
+detecta regresiones graves de rendimiento. La campaña completa de estrés, que mide la capacidad,
+fue **puntual** y se lanza a mano: la CI nunca carga el servidor de producción, que es compartido.
 
 | Nivel | Herramienta | Dónde | Qué prueba | Nº |
 |---|---|---|---|---|
@@ -156,7 +156,7 @@ comparte con otras aplicaciones.
 | Unitarias del frontend | Vitest + jsdom | `frontend/src/**/*.spec.ts` | Sesión (token solo en memoria, un único refresco a la vez), interceptor, guardas, errores | 64 |
 | End-to-end | Playwright | `frontend/e2e/` | Navegador real → front compilado para producción con la CSP de nginx → API real → BD desechable | 24 |
 | Contrato de la API | Postman / Newman | `postman/` | Los cuatro roles, registro e invitaciones, IDOR, `alg=none`, refresh tokens, rate limit | 126 peticiones · 191 aserciones |
-| Carga y estrés | Locust | `estres/` | Capacidad y punto de ruptura (local), confirmación en producción, recuperación tras un pico, limitadores frente a fuerza bruta e inundación | 5 perfiles |
+| Carga y estrés | Locust | `estres/` | Capacidad y punto de ruptura (local), confirmación en producción, recuperación tras un pico, limitadores frente a fuerza bruta e inundación, y control de regresiones en la CI | 6 perfiles |
 
 ```bash
 # Backend: integración (SQLite en memoria por defecto) con cobertura mínima del 80 %
@@ -199,7 +199,8 @@ Pruebas de estrés, resultados y gráficas: [`docs/UMBRAL.md` §16](docs/UMBRAL.
 | ruff | Lint (incluidas las reglas de seguridad `S` de bandit) y formato | backend y senuelo |
 | bandit | Análisis estático de seguridad (SAST) | `backend/app` |
 | pip-audit `--strict` | Vulnerabilidades en dependencias (SCA) | backend |
-| npm audit | Vulnerabilidades en dependencias de runtime, nivel alto | frontend |
+| npm audit | Vulnerabilidades de nivel alto: las de runtime bloquean, las de desarrollo avisan | frontend |
+| Trivy | Vulnerabilidades altas y críticas con parche en las imágenes Docker, incluidos los paquetes del sistema | API, front y señuelo |
 | Lockfiles | Builds reproducibles | `backend/uv.lock`, `frontend/package-lock.json` |
 | Dependabot | PR automáticos con las versiones nuevas | uv, npm, imágenes Docker y GitHub Actions |
 
@@ -220,8 +221,8 @@ detecta nadie. Por eso el análisis se ejecuta de tres formas:
 
 | Cuándo | Qué | Dónde |
 |---|---|---|
-| Cada push y pull request | pip-audit (backend) y npm audit (front), y bloquean el deploy si fallan | [`ci.yml`](.github/workflows/ci.yml) |
-| Cada lunes a las 6:00 UTC, si cambia un lockfile o a mano | pip-audit de `backend` y `estres` sobre su lockfile, y npm audit del front | [`dependencias.yml`](.github/workflows/dependencias.yml) |
+| Cada push y pull request, y cada lunes | pip-audit (backend), npm audit (front) y Trivy (las tres imágenes), y bloquean el deploy si fallan | [`ci.yml`](.github/workflows/ci.yml) |
+| Cada lunes a las 6:00 UTC, si cambia un lockfile o a mano | pip-audit de `backend` y `estres` sobre su lockfile, y npm audit del front, también de las dependencias de desarrollo (solo aviso) | [`dependencias.yml`](.github/workflows/dependencias.yml) |
 | Cada lunes | Dependabot abre un PR por cada versión nueva; la CI lo valida y una persona lo fusiona | [`dependabot.yml`](.github/dependabot.yml) |
 
 Si la ejecución programada falla, GitHub avisa por correo. Para lanzarla a mano:
@@ -238,16 +239,18 @@ cada lunes a las 6:30 UTC aunque no haya cambios.
 calidad-y-tests ──┬──► imagen ─────────────┐
                   ├──► senuelo ────────────┤
                   ├──► postman ────────────┤
+                  ├──► rendimiento ────────┤
 frontend ─────────┴──► e2e ────────────────┴──► deploy   (solo push a main) ──► informe
 ```
 
 | Job | Qué hace |
 |---|---|
 | `calidad-y-tests` | ruff → bandit → pip-audit → pytest contra PostgreSQL 17 de servicio → lint y tests de los sensores |
-| `imagen` | Build de la imagen de la API y comprobación de que no corre como root |
-| `frontend` | npm audit → Vitest → build de producción → imagen nginx sin root |
-| `senuelo` | Build de la imagen de los sensores sin root |
+| `imagen` | Build de la imagen de la API, comprobación de que no corre como root y análisis con Trivy |
+| `frontend` | npm audit → Vitest → build de producción → imagen nginx sin root → Trivy |
+| `senuelo` | Build de la imagen de los sensores sin root → Trivy |
 | `postman` | API y BD con el compose local y el limitador **activo** → admin desechable → colección completa con Newman |
+| `rendimiento` | API y BD con el compose local y el limitador apagado → 40 usuarios de Locust durante 75 s. Falla si el p95 pasa de 500 ms, la mediana de una ruta de 400 ms o los errores del 1 % |
 | `e2e` | Suite de Playwright completa. Si falla, sube informe, trazas y logs de cada servicio |
 | `deploy` | Solo en push a `main` y si **todo** lo anterior pasa: despliega el compose vía API de Dokploy |
 | `informe` | Siempre, al final: genera el informe del proyecto (ver abajo) |
@@ -259,7 +262,7 @@ no, los controles serían un aviso, no una barrera. El job `deploy` usa los secr
 ### Informe del proyecto
 
 Cada ejecución termina con un informe corto del estado del proyecto: qué pasos han ido bien,
-cuántas pruebas pasan por tipo, cobertura, dependencias vulnerables, actualizaciones de
+cuántas pruebas pasan por tipo, cobertura, rendimiento, dependencias vulnerables, actualizaciones de
 Dependabot pendientes y commits de la última semana.
 
 El informe no se guarda en el repositorio: queda en cada ejecución. Para verlo:
@@ -270,7 +273,7 @@ El informe no se guarda en el repositorio: queda en cada ejecución. Para verlo:
 4. En **Artifacts**, `informe` lo descarga como `informe.md` (se conserva 30 días).
 
 No usa IA. Cada job deja sus resultados en formatos estándar (JUnit, JSON de cobertura, JSON de
-pip-audit y npm audit) y [`scripts/informe.py`](scripts/informe.py), solo con la biblioteca
+pip-audit, npm audit y Trivy, CSV de Locust) y [`scripts/informe.py`](scripts/informe.py), solo con la biblioteca
 estándar de Python, los lee y rellena una plantilla. Las frases salen de reglas fijas, así que con
 los mismos datos el informe es siempre el mismo. Para generarlo en local:
 

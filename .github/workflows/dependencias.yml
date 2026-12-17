@@ -59,3 +59,10 @@ jobs:
 
       - name: npm audit (dependencias de runtime)
         run: npm audit --omit=dev --audit-level=high
+
+      # Las de desarrollo no llegan a producción: avisan, pero no bloquean
+      - name: npm audit (dependencias de desarrollo, solo aviso)
+        run: |
+          if ! npm audit --audit-level=high; then
+            echo "::warning title=npm audit::Revisar las dependencias de desarrollo del frontend"
+          fi
