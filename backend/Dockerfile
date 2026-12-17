@@ -24,6 +24,16 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     ENTORNO=produccion
 
+# Parches del sistema publicados después de la imagen base. pip no hace falta para ejecutar la
+# aplicación y arrastra sus propias dependencias: fuera.
+# El índice solo sirve para la caché: cuando Debian publica parches cambia, y Docker rehace la capa
+ADD http://deb.debian.org/debian-security/dists/bookworm-security/InRelease /tmp/indice
+RUN rm /tmp/indice \
+    && apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y --root-user-action=ignore pip
+
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 
