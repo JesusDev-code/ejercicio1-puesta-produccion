@@ -539,6 +539,7 @@ en vivo en los paneles de todos los admins. Los campos que vienen de internet no
 | Identidad externa: proveedor, `sub` y email verificado | Google o GitHub, solo si se entra con ellos | Mientras esté vinculada |
 | Secreto TOTP (cifrado) y hash de los códigos de recuperación | Alta del MFA | Mientras el MFA esté activo |
 | Tokens de refresco | Solo su SHA-256, con su caducidad y revocación | Indefinida (filas pequeñas; las caducadas no sirven de nada) |
+| Teléfonos con avisos: hash del identificador de Firebase, ARN de AWS y último uso | App de Android, si se activan | Hasta desactivarlos o cerrar sesión; sin uso, 7 días |
 | Incidencias (texto, severidad, notas) | Usuarios y analistas | Indefinida; el borrado es lógico |
 | Eventos: IP de origen, método, ruta, user-agent, servicio, cliente y fecha | Sensores | **30 días** (`EVENTOS_RETENCION_DIAS`), salvo los enlazados a una incidencia, que son evidencia |
 | Auditoría: quién, qué acción, sobre qué recurso, IP y fecha | La propia API | Indefinida |
@@ -548,9 +549,10 @@ en vivo en los paneles de todos los admins. Los campos que vienen de internet no
   necesidad de cron.
 - La IP de quien sondea el señuelo es un dato personal (RGPD). Se guarda con una finalidad de
   seguridad y con un plazo acotado.
-- Ningún dato se envía a terceros: ni analítica, ni fuentes de Google. Google y GitHub solo
-  intervienen si el usuario elige entrar con ellos, con alcances mínimos (`openid email` y
-  `read:user user:email`).
+- No hay analítica ni fuentes de Google. Google y GitHub solo intervienen si el usuario elige
+  entrar con ellos, con alcances mínimos (`openid email` y `read:user user:email`). AWS y Firebase
+  solo reciben datos de quien activa los avisos en la app: el identificador del teléfono y un texto
+  genérico.
 - La política pública está en `/privacidad` (la exige Google para publicar el login con Google).
   Si cambia lo que se guarda, se cambian las dos.
 
@@ -678,7 +680,8 @@ comprobar la versión vigente en <https://owasp.org/Top10/>.
 | `URL_PUBLICA`, `GOOGLE_*`, `GITHUB_*` | Opcionales: login con Google y GitHub (sección 5) |
 | `MFA_OBLIGATORIO_PERSONAL` | Por defecto `false` (MFA opcional) |
 | `INGESTA_TOKEN` | Mínimo 32 caracteres. Vacía, la ingesta queda desactivada |
-| `CORS_ORIGENES` | Opcional |
+| `CORS_ORIGENES` | `https://localhost` para que la app de Android pueda llamar a la API. Vacía, solo funciona la web |
+| `AVISOS_FUNCION`, `AVISOS_REGION`, `AVISOS_CLAVE_ID`, `AVISOS_CLAVE_SECRETA` | Opcionales: avisos al móvil ([app-movil.md](app-movil.md)). Sin ellas quedan desactivados |
 | `LIMITE_GLOBAL` | Por defecto `1200/minute`: techo por IP de las rutas sin límite propio (sección 16) |
 | `EMPRESA_SENUELO` | Por defecto `hotel-mirador` |
 | `EMPRESAS_GENERADOR` | Por defecto, los tres clientes de demo |
@@ -749,6 +752,7 @@ Ficheros en `backend/tests/`:
 | `test_mfa.py` | Alta con QR que no se activa hasta confirmar, login en dos pasos, desfase de un paso y no más, códigos de un solo uso y de recuperación, bloqueo tras cinco fallos, el desafío no sirve como token, secreto cifrado, restablecimiento por un admin |
 | `test_oauth.py` | PKCE (vector de la RFC 7636), `state` y cookie del flujo (login CSRF), email verificado, identidad buscada por sujeto y no por email, vincular y desvincular con prueba fresca, el OAuth no se salta el MFA |
 | `test_plataforma.py` | Salud, cabeceras de seguridad, CORS permitido y rechazado, error 422, prefijo `/api`, límite global por IP (429 con `Retry-After`, `/salud` exenta, el login conserva su límite propio) |
+| `test_avisos.py` | Alta y baja del teléfono propio y no del ajeno, cambio de cuenta, tope por cuenta, destinatarios de cada aviso, texto sin datos, eventos críticos agrupados, retirada al cerrar sesiones, la petición no falla si falla AWS, firma de la llamada |
 | `test_demo.py` | Semilla idempotente, reparto por clientes, completado de una BD sembrada antes |
 
 **Sin red.** Todo es local: el helper `cabeceras()` inicia sesión con `POST /auth/login` contra
@@ -1037,6 +1041,8 @@ datos de clientes expuesta…), cada una con su historial de estados, notas y au
 | **Señuelo de solo registro** | Tráfico real sin riesgo: no hay nada que explotar | Solo ve lo que llega por HTTP a su dominio |
 | **Rechazar lotes con empresa desconocida** | Un sensor mal configurado se nota al momento | Ese lote se pierde |
 | **Un único worker** | Simplicidad | El límite de peticiones vive en memoria; para escalar habría que pasarlo a Redis |
+| **App con Capacitor en lugar de nativa** | Una sola base de código y las mismas pruebas que la web | Depende del WebView del teléfono; lo nativo (cifrado, huella) se escribe aparte |
+| **Amplify solo para los avisos** | La autenticación, los permisos y los datos siguen en un único sitio | Dos plataformas que mantener y una configuración manual en AWS y Firebase |
 | **Precios solo como texto** | La web cuenta la historia completa | No hay facturación |
 
 ---
@@ -1071,6 +1077,7 @@ datos de clientes expuesta…), cada una con su historial de estados, notas y au
 | `POST` | `/eventos/{id}/incidente` | Admin |
 | `GET` | `/eventos/por-incidente/{id}` | Admin |
 | `GET` | `/auditoria` | Admin |
+| `POST` | `/dispositivos`, `/dispositivos/baja` | Autenticado (solo su teléfono), 20/min |
 
 Los listados admiten `limite` y `desplazamiento`. Eventos, resumen, incidencias y usuarios
 admiten además `empresa_id`.
@@ -1094,6 +1101,7 @@ docker compose exec api python -m app.cli sembrar-demo
 |---|---|
 | [`README.md`](../README.md) | Visión general, estructura del repositorio, arranque, testing y CI/CD |
 | [`backend/README.md`](../backend/README.md) | API: variables de entorno, endpoints, migraciones, CLI y backups |
+| [`app-movil.md`](app-movil.md) | App de Android: funcionamiento, avisos con AWS Amplify, seguridad y puesta en marcha |
 | [`frontend/README.md`](../frontend/README.md) | SPA: estructura, decisiones de seguridad, tests unitarios y E2E |
 | [`senuelo/README.md`](../senuelo/README.md) | Sensores en detalle |
 | [`postman/README.md`](../postman/README.md) | Colección de la API |

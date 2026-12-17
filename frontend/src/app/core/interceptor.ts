@@ -1,8 +1,11 @@
-import { HttpErrorResponse, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
+import { HttpErrorResponse, HttpInterceptorFn, HttpRequest, HttpResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { catchError, switchMap, throwError } from 'rxjs';
+import { catchError, switchMap, tap, throwError } from 'rxjs';
 
+import { SesionBloqueada } from './bloqueo';
+import { Conexion } from './conexion';
+import { ENTORNO } from './entorno';
 import { Sesion } from './sesion';
 
 /**
@@ -30,13 +33,40 @@ export const interceptorApi: HttpInterceptorFn = (req, next) => {
         return throwError(() => error);
       }
       return sesion.refrescar().pipe(
-        catchError(() => {
+        catchError((fallo: unknown) => {
+          // Sin red no se sabe si la sesión sigue viva: no se cierra por perder la cobertura
+          if (fallo instanceof HttpErrorResponse && fallo.status === 0) return throwError(() => fallo);
+          // No ha puesto la huella: la sesión sigue guardada y se enseña la pantalla de bloqueo
+          if (fallo instanceof SesionBloqueada) {
+            sesion.bloquear();
+            return throwError(() => error);
+          }
           sesion.limpiar();
           void router.navigate(['/login'], { queryParams: { caducada: 1 } });
           return throwError(() => error);
         }),
         switchMap(() => next(conToken(req))),
       );
+    }),
+  );
+};
+
+/**
+ * Va el último: completa las rutas /api/ con el origen de la API. Los demás trabajan siempre con
+ * rutas relativas, y por eso el Bearer solo se añade a peticiones que acaban en la API propia.
+ * Cada respuesta dice además si hay conexión.
+ */
+export const interceptorOrigen: HttpInterceptorFn = (req, next) => {
+  const { api } = inject(ENTORNO);
+  if (!api || !req.url.startsWith('/api/')) return next(req);
+
+  const conexion = inject(Conexion);
+  return next(req.clone({ url: api + req.url })).pipe(
+    tap({
+      next: (e) => {
+        if (e instanceof HttpResponse) conexion.sinRed.set(false);
+      },
+      error: (e: unknown) => conexion.sinRed.set(e instanceof HttpErrorResponse && e.status === 0),
     }),
   );
 };

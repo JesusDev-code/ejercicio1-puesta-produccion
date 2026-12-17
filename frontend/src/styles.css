@@ -547,3 +547,95 @@ select.entrada {
     animation: none;
   }
 }
+
+/* --- Pantallas estrechas: las listas principales pasan de tabla a tarjetas --- */
+
+.ver-filtros {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .ver-filtros {
+    display: inline-flex;
+    margin: 16px 16px 12px;
+  }
+  .filtros.plegable:not(.abiertos) {
+    display: none;
+  }
+  .filtros.plegable {
+    padding: 4px 16px 18px;
+  }
+
+  .en-tarjetas,
+  .en-tarjetas tbody {
+    display: block;
+  }
+  .en-tarjetas thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .en-tarjetas .fila {
+    position: relative;
+    display: grid;
+    gap: 10px 12px;
+    margin-bottom: 10px;
+    padding: 16px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .tabla.en-tarjetas .fila td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+  }
+  .tabla.en-tarjetas .fila .c-dato {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+  .en-tarjetas .c-dato::before {
+    content: attr(data-etiqueta);
+    flex: none;
+    color: var(--apagado);
+  }
+}
+
+/* --- App de Android (clase en index.android.html): dibuja también bajo las barras del sistema --- */
+
+.app body.bloqueada .cdk-overlay-container { display: none; }
+.app body {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  -webkit-tap-highlight-color: transparent;
+}
+/* Sin esto, el contenido se vería pasar por detrás de la hora y la batería */
+.app body::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 20;
+  height: env(safe-area-inset-top);
+  background: var(--fondo);
+}
+.app .pagina {
+  min-height: calc(100dvh - env(safe-area-inset-top));
+}
+/* Con el teclado abierto, la barra inferior taparía el campo que se está escribiendo */
+@media (max-height: 520px) {
+  .app body:has(input:focus, textarea:focus) .barra {
+    display: none;
+  }
+}
+/* Quien abre la app ya sabe qué es: en el login y el registro, directo al formulario */
+.app .presentacion > :not(app-marca) {
+  display: none;
+}
+.app .acceso {
+  gap: 28px;
+}

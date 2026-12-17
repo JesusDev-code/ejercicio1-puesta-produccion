@@ -5,20 +5,25 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { Api } from '../core/api';
 import { codigo, detalle, mensajeGeneral } from '../core/errores';
+import { ENTORNO } from '../core/entorno';
 import { PROVEEDORES, ProveedorOAuth, ROLES } from '../core/modelos';
 import { Sesion } from '../core/sesion';
 import { MINIMO_CONTRASENA, coinciden } from '../core/validadores';
 import { PanelMfa } from '../ui/panel-mfa';
+import { PanelTelefono } from '../ui/panel-telefono';
 
 @Component({
   selector: 'app-cuenta',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, DatePipe, PanelMfa],
+  imports: [ReactiveFormsModule, DatePipe, PanelMfa, PanelTelefono],
   template: `
     <div class="pila">
       <header class="textos">
         <span class="ruta">~/cuenta</span>
         <h1 class="titulo">Mi cuenta</h1>
+        @if (enApp) {
+          <button type="button" class="btn btn-suave salir" (click)="salir()">Cerrar sesión</button>
+        }
       </header>
 
       <div class="columnas">
@@ -95,6 +100,9 @@ import { PanelMfa } from '../ui/panel-mfa';
       <div class="columnas">
         <app-panel-mfa class="mitad" />
 
+        @if (enApp) {
+          <app-panel-telefono class="mitad" />
+        } @else {
         <section aria-labelledby="c-vinculos" class="cristal tarjeta vinculos mitad">
           <div class="textos-seguridad">
             <span class="etiqueta-mono">ACCESO EXTERNO</span>
@@ -129,12 +137,14 @@ import { PanelMfa } from '../ui/panel-mfa';
             <p class="nota">Vincular solo se hace desde aquí, con tu sesión abierta: así nadie puede enlazar su cuenta de Google a la tuya.</p>
           }
         </section>
+        }
       </div>
     </div>
   `,
   styles: `
     .pila { display: flex; flex-direction: column; gap: 28px; }
     .textos { display: flex; flex-direction: column; gap: 10px; }
+    .salir { align-self: flex-start; }
     .columnas { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
     .tarjeta { border-radius: 24px; display: flex; flex-direction: column; gap: 22px; }
     .datos-cuenta { flex: 1 1 300px; padding: 30px; }
@@ -190,6 +200,8 @@ export class Cuenta implements OnInit {
   });
   private readonly router = inject(Router);
   private readonly parametros = inject(ActivatedRoute).snapshot.queryParamMap;
+  /** Vincular Google o GitHub necesita salir al navegador: solo en la web. */
+  protected readonly enApp = inject(ENTORNO).almacen !== null;
   protected readonly nombres = PROVEEDORES;
   protected readonly proveedores = signal<ProveedorOAuth[]>([]);
   protected readonly ocupado = signal(false);
@@ -214,10 +226,12 @@ export class Cuenta implements OnInit {
   ngOnInit(): void {
     // Datos frescos: el rol o el estado pueden haber cambiado desde el login
     void this.sesion.cargarUsuario().catch(() => undefined);
-    this.api.proveedoresOAuth().then(
-      (p) => this.proveedores.set(p),
-      () => this.proveedores.set([]),
-    );
+    if (!this.enApp) {
+      this.api.proveedoresOAuth().then(
+        (p) => this.proveedores.set(p),
+        () => this.proveedores.set([]),
+      );
+    }
     // La vuelta de una vinculación deja ?vinculado=… o ?error_vinculo=1: se lee una vez y se quita
     if (this.parametros.keys.length) void this.router.navigate([], { replaceUrl: true });
   }
@@ -273,6 +287,12 @@ export class Cuenta implements OnInit {
     } finally {
       this.ocupado.set(false);
     }
+  }
+
+  /** En la web el botón está en el menú lateral. */
+  async salir(): Promise<void> {
+    await this.sesion.salir();
+    await this.router.navigate(['/']);
   }
 
   async cambiar(): Promise<void> {

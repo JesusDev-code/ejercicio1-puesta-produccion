@@ -201,6 +201,9 @@ class TokenRefresco(Base):
     autenticado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expira_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revocado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Clave que mandó la app al rotarlo: si la respuesta se perdió por el camino, con ella puede
+    # repetir la petición sin que parezca un robo
+    hash_intento: Mapped[str | None] = mapped_column(String(64))
 
 
 class CodigoRecuperacion(Base):
@@ -228,6 +231,22 @@ class IdentidadExterna(Base):
     # El email con el que se vinculó, solo informativo
     email: Mapped[str] = mapped_column(String(254))
     creada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
+
+
+class Dispositivo(Base):
+    """Un teléfono con la app que recibe avisos. No se guarda el identificador de Firebase, solo
+    su hash para reconocerlo y el ARN con el que AWS lo conoce."""
+
+    __tablename__ = "dispositivos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Sin dueño: ya no recibe avisos y está pendiente de borrarse también de AWS
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), index=True)
+    hash_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    arn: Mapped[str] = mapped_column(String(512))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
+    # La app lo renueva al abrirse. Sin uso durante lo que dura una sesión, deja de recibir avisos
+    usado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
 
 
 class RegistroAuditoria(Base):

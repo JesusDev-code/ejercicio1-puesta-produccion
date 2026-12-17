@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { Api } from '../core/api';
 import { codigo, detalle, mensajeGeneral } from '../core/errores';
+import { ENTORNO } from '../core/entorno';
 import { PROVEEDORES, ProveedorOAuth } from '../core/modelos';
 import { Sesion } from '../core/sesion';
 import { Glifos } from '../ui/glifos';
@@ -128,7 +129,12 @@ import { Marca } from '../ui/marca';
         </form>
         }
         <p class="pie">Cada intento queda registrado en la auditoría</p>
-        <p class="pie"><a routerLink="/">← Volver a Kaelum Security</a> · <a routerLink="/privacidad">Privacidad</a></p>
+        <p class="pie">
+          @if (!enApp) {
+            <a routerLink="/">← Volver a Kaelum Security</a> ·
+          }
+          <a routerLink="/privacidad">Privacidad</a>
+        </p>
       </main>
     </div>
   `,
@@ -145,6 +151,7 @@ export class Login implements OnInit {
 
   private readonly ruta = inject(ActivatedRoute).snapshot;
   private readonly parametros = this.ruta.queryParamMap;
+  protected readonly enApp = inject(ENTORNO).almacen !== null;
   protected readonly nombres = PROVEEDORES;
   protected readonly proveedores = signal<ProveedorOAuth[]>([]);
   protected readonly errorOAuth = signal(this.parametros.get('error'));
@@ -171,10 +178,13 @@ export class Login implements OnInit {
       () => this.apiEnLinea.set(true),
       () => this.apiEnLinea.set(false),
     );
-    this.api.proveedoresOAuth().then(
-      (p) => this.proveedores.set(p),
-      () => this.proveedores.set([]),
-    );
+    // En la app no se ofrece: Google no permite su login dentro de un WebView
+    if (!this.enApp) {
+      this.api.proveedoresOAuth().then(
+        (p) => this.proveedores.set(p),
+        () => this.proveedores.set([]),
+      );
+    }
     const fragmento = this.ruta.fragment ?? '';
     if (fragmento.startsWith('mfa=')) {
       this.desafio.set(fragmento.slice(4));
@@ -199,7 +209,8 @@ export class Login implements OnInit {
       await this.router.navigate(['/']);
     } catch (e) {
       this.error.set(codigo(e));
-      this.mensaje.set(mensajeGeneral(e));
+      // 422: la API es más estricta que el formulario con el formato (p. ej. «ana@empresa», sin .com)
+      this.mensaje.set(codigo(e) === 422 ? 'Revisa el email: tiene que estar completo, como nombre@empresa.com.' : mensajeGeneral(e));
       this.form.controls.contrasena.reset();
     } finally {
       this.enviando.set(false);

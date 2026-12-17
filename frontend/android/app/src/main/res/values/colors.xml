@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- El mismo fondo que en src/styles.css -->
+    <color name="fondo">#07050A</color>
+    <color name="aviso">#E01E3C</color>
+</resources>

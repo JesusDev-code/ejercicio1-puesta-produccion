@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, BackgroundTasks, Query, status
 
 from app.dependencias import Admin, IpCliente, Sesion, UsuarioOperativo
 from app.esquemas import (
@@ -14,6 +14,7 @@ from app.esquemas import (
     Pagina,
 )
 from app.modelos import Categoria, Estado, Incidente, Severidad, Usuario
+from app.servicios import avisos
 from app.servicios import incidentes as servicio
 
 router = APIRouter(prefix="/incidentes", tags=["incidentes"])
@@ -33,6 +34,14 @@ def serializar(usuario: Usuario, incidente: Incidente, emails: dict[int, str]) -
     salida.reportante_email = emails.get(incidente.reportante_id)
     salida.analista_email = emails.get(incidente.analista_id) if incidente.analista_id else None
     return salida
+
+
+async def responder_y_soltar(sesion: Sesion, usuario: Usuario, incidente: Incidente) -> Respuesta:
+    """Para las rutas que avisan después: FastAPI no cierra la sesión hasta que acaban las tareas, y
+    una conexión a la BD no puede quedarse ocupada mientras responde AWS."""
+    respuesta = await responder(sesion, usuario, incidente)
+    await sesion.close()
+    return respuesta
 
 
 async def responder(sesion: Sesion, usuario: Usuario, incidente: Incidente) -> Respuesta:
@@ -98,17 +107,25 @@ async def cambiar_estado(
     usuario: UsuarioOperativo,
     sesion: Sesion,
     ip: IpCliente,
+    tareas: BackgroundTasks,
 ):
     incidente = await servicio.cambiar_estado(sesion, usuario, incidente_id, datos.estado, ip)
-    return await responder(sesion, usuario, incidente)
+    tareas.add_task(avisos.cambio_de_estado, incidente.id, incidente.reportante_id, usuario.id)
+    return await responder_y_soltar(sesion, usuario, incidente)
 
 
 @router.patch("/{incidente_id}/asignar", response_model=Respuesta)
 async def asignar(
-    incidente_id: int, datos: AsignacionEntrada, admin: Admin, sesion: Sesion, ip: IpCliente
+    incidente_id: int,
+    datos: AsignacionEntrada,
+    admin: Admin,
+    sesion: Sesion,
+    ip: IpCliente,
+    tareas: BackgroundTasks,
 ):
     incidente = await servicio.asignar(sesion, admin, incidente_id, datos.analista_id, ip)
-    return await responder(sesion, admin, incidente)
+    tareas.add_task(avisos.incidencia_asignada, incidente.id, datos.analista_id)
+    return await responder_y_soltar(sesion, admin, incidente)
 
 
 @router.patch("/{incidente_id}/notas", response_model=Respuesta)

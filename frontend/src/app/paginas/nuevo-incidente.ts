@@ -121,7 +121,12 @@ const NOMBRES_CAMPO: Record<string, string> = {
     .selector { max-width: 420px; }
     .acciones { display: flex; flex-wrap: wrap; gap: 12px; padding-top: 4px; }
     .grande { min-height: 50px; border-radius: 14px; padding: 0 22px; color: var(--texto-2); }
-    @media (max-width: 720px) { .formulario { padding: 22px; } }
+    @media (max-width: 720px) {
+      .formulario { padding: 22px; }
+      .severidades { grid-template-columns: 1fr 1fr; }
+      .sev { min-height: 92px; padding: 12px; }
+      .volver { padding: 10px 0; }
+    }
   `,
 })
 export class NuevoIncidente {

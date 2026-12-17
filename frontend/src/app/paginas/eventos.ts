@@ -88,6 +88,8 @@ export class Eventos implements OnInit {
 
   /** Filtros con los que se hizo la última carga (para el estado vacío y el botón Limpiar). */
   protected readonly hayFiltros = signal(false);
+  /** En pantallas estrechas los filtros se pliegan. */
+  protected readonly verFiltros = signal(false);
 
   ngOnInit(): void {
     // Filtros desde la URL: permite enlazar p. ej. /eventos?ip=203.0.113.7
@@ -149,6 +151,7 @@ export class Eventos implements OnInit {
   }
 
   aplicar(): void {
+    this.verFiltros.set(false);
     this.desplazamiento.set(0);
     const v = this.filtros.getRawValue();
     void this.router.navigate([], {

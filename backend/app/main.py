@@ -12,6 +12,7 @@ from app.limitador import limitador, limite_global
 from app.routers import (
     auditoria,
     auth,
+    dispositivos,
     empresas,
     eventos,
     incidentes,
@@ -80,7 +81,17 @@ async def manejar_error_inesperado(_: Request, error: Exception):
     return JSONResponse({"detail": "Error interno"}, status_code=500)
 
 
-for modulo in (auth, usuarios, mi_empresa, empresas, incidentes, auditoria, eventos, salud):
+for modulo in (
+    auth,
+    usuarios,
+    mi_empresa,
+    empresas,
+    incidentes,
+    auditoria,
+    eventos,
+    dispositivos,
+    salud,
+):
     app.include_router(modulo.router)
 
 

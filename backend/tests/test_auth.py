@@ -201,3 +201,49 @@ async def test_el_rol_sale_de_la_bd_no_del_token(cliente):
         usuario.rol = Rol.admin
         await sesion.commit()
     assert (await cliente.get("/usuarios", headers=cab)).status_code == 200
+
+
+# --- Reintento de una rotación cuya respuesta se perdió (app móvil) ---
+
+INTENTO = "a" * 64
+
+
+async def _rotar(cliente, token: str, intento: str | None = None):
+    cuerpo = {"token_refresco": token} | ({"intento": intento} if intento else {})
+    return await cliente.post("/auth/refrescar", json=cuerpo)
+
+
+async def test_repetir_la_rotacion_con_la_misma_clave_no_es_un_robo(cliente):
+    await crear_usuario("ana@test.com")
+    inicial = (await login(cliente, "ana@test.com"))["token_refresco"]
+    perdido = (await _rotar(cliente, inicial, INTENTO)).json()["token_refresco"]
+    # Se puede perder más de una vez
+    otro_perdido = (await _rotar(cliente, inicial, INTENTO)).json()["token_refresco"]
+    r = await _rotar(cliente, inicial, INTENTO)
+    assert r.status_code == 200
+    assert (await _rotar(cliente, r.json()["token_refresco"], "b" * 64)).status_code == 200
+    # Los que se perdieron no valen
+    assert perdido != otro_perdido
+    assert (await _rotar(cliente, perdido)).status_code == 401
+
+
+async def test_sin_la_clave_o_con_otra_sigue_siendo_un_robo(cliente):
+    await crear_usuario("ana@test.com")
+    for malo in (None, "c" * 64):
+        inicial = (await login(cliente, "ana@test.com"))["token_refresco"]
+        nuevo = (await _rotar(cliente, inicial, INTENTO)).json()["token_refresco"]
+        assert (await _rotar(cliente, inicial, malo)).status_code == 401
+        assert (await _rotar(cliente, nuevo, "b" * 64)).status_code == 401
+
+
+async def test_la_clave_deja_de_valer_si_el_sucesor_ya_se_uso_o_se_cerro_la_sesion(cliente):
+    await crear_usuario("ana@test.com")
+    inicial = (await login(cliente, "ana@test.com"))["token_refresco"]
+    segundo = (await _rotar(cliente, inicial, INTENTO)).json()["token_refresco"]
+    assert (await _rotar(cliente, segundo, "b" * 64)).status_code == 200
+    assert (await _rotar(cliente, inicial, INTENTO)).status_code == 401
+
+    inicial = (await login(cliente, "ana@test.com"))["token_refresco"]
+    segundo = (await _rotar(cliente, inicial, INTENTO)).json()["token_refresco"]
+    await cliente.post("/auth/logout", json={"token_refresco": segundo})
+    assert (await _rotar(cliente, inicial, INTENTO)).status_code == 401

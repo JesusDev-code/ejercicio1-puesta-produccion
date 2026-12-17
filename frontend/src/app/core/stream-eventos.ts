@@ -5,6 +5,7 @@ import { EventoSeguridad } from './modelos';
 
 /** `nuevo`: acaba de llegar. `triaje`: alguien cambió su estado o su nota. */
 export type ClaseMensaje = 'nuevo' | 'triaje';
+import { ENTORNO } from './entorno';
 import { Sesion } from './sesion';
 
 /**
@@ -18,6 +19,7 @@ import { Sesion } from './sesion';
 @Injectable({ providedIn: 'root' })
 export class StreamEventos {
   private readonly sesion = inject(Sesion);
+  private readonly entorno = inject(ENTORNO);
 
   /**
    * Abre el flujo y llama a `alEvento` por cada evento nuevo. Devuelve una función para cerrarlo.
@@ -35,7 +37,7 @@ export class StreamEventos {
       while (!control.signal.aborted) {
         try {
           const token = this.sesion.tokenAcceso();
-          const respuesta = await fetch('/api/eventos/stream', {
+          const respuesta = await fetch(`${this.entorno.api}/api/eventos/stream`, {
             headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
             signal: control.signal,
           });

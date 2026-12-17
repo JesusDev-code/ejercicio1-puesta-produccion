@@ -8,7 +8,11 @@ from app.config import obtener_configuracion
 from app.errores import NoAutenticado
 from app.esquemas import DesafioMfa, ParTokens
 from app.modelos import TokenRefresco, Usuario, a_utc, ahora
-from app.repositorios import RepositorioTokens, RepositorioUsuarios
+from app.repositorios import (
+    RepositorioDispositivos,
+    RepositorioTokens,
+    RepositorioUsuarios,
+)
 from app.seguridad import (
     DESAFIO_MFA_MINUTOS,
     crear_desafio_mfa,
@@ -25,6 +29,8 @@ from app.servicios.mfa import verificar_segundo_factor
 _CREDENCIALES_INVALIDAS = "Credenciales inválidas"
 # Mensaje de error, no un secreto: bandit lo confunde por la palabra "token"
 _TOKEN_INVALIDO = "Token de refresco inválido"  # noqa: S105  # nosec B105
+# Cuánto puede tardar la app en recuperar la cobertura y repetir una rotación
+_PLAZO_REINTENTO = timedelta(hours=24)
 _DESAFIO_INVALIDO = "La verificación ha caducado. Vuelve a iniciar sesión"
 
 
@@ -56,6 +62,8 @@ async def cerrar_sesiones(sesion: AsyncSession, usuario: Usuario) -> None:
     access tokens ya emitidos, que si no seguirían valiendo hasta caducar (15 min)."""
     await RepositorioTokens(sesion).revocar_de_usuario(usuario.id, ahora())
     usuario.version_sesion += 1
+    # Sin sesión tampoco hay avisos: los teléfonos se vuelven a registrar al entrar
+    await RepositorioDispositivos(sesion).soltar_de_usuario(usuario.id)
 
 
 async def iniciar_sesion(
@@ -163,14 +171,33 @@ async def _reutilizacion(
     raise NoAutenticado(_TOKEN_INVALIDO)
 
 
-async def refrescar(sesion: AsyncSession, token: str, ip: str | None) -> ParTokens:
+async def _es_reintento(
+    repo: RepositorioTokens, guardado: TokenRefresco, intento: str | None, momento: datetime
+) -> bool:
+    """La app repite una rotación cuya respuesta no le llegó (en el móvil se pierde la cobertura a
+    mitad). Solo lo es si trae la clave de aquel intento, que quien robe el token no tiene, y si
+    nadie ha usado el token que se emitió entonces."""
+    return (
+        intento is not None
+        and guardado.hash_intento is not None
+        and guardado.revocado_en is not None
+        and secrets.compare_digest(guardado.hash_intento, hashear_token(intento))
+        and momento - a_utc(guardado.revocado_en) < _PLAZO_REINTENTO
+        and await repo.sucesor_sin_usar(guardado)
+    )
+
+
+async def refrescar(
+    sesion: AsyncSession, token: str, ip: str | None, intento: str | None = None
+) -> ParTokens:
     repo = RepositorioTokens(sesion)
     guardado = await repo.por_hash(hashear_token(token))
     if not guardado:
         raise NoAutenticado(_TOKEN_INVALIDO)
 
     momento = ahora()
-    if guardado.revocado_en is not None:
+    reintento = await _es_reintento(repo, guardado, intento, momento)
+    if guardado.revocado_en is not None and not reintento:
         await _reutilizacion(sesion, guardado, momento, ip)
 
     if a_utc(guardado.expira_en) <= momento:
@@ -182,7 +209,14 @@ async def refrescar(sesion: AsyncSession, token: str, ip: str | None) -> ParToke
 
     # La lectura de arriba no basta: dos peticiones simultáneas con el mismo token la pasarían
     # las dos. El UPDATE condicional es la comprobación de verdad y solo lo gana una
-    if not await repo.consumir(guardado.id, momento):
+    if reintento:
+        # El token que se perdió se anula: en la familia solo queda vivo el que sale ahora
+        valido = await repo.revocar_familia(guardado.familia_id, momento) > 0
+    else:
+        valido = await repo.consumir(
+            guardado.id, momento, hashear_token(intento) if intento else None
+        )
+    if not valido:
         await _reutilizacion(sesion, guardado, momento, ip)
     tokens = await _emitir_tokens(
         sesion, usuario, familia_id=guardado.familia_id, autenticado_en=guardado.autenticado_en

@@ -15,6 +15,7 @@ from app.esquemas import (
     RefrescoEntrada,
     RegistroEntrada,
     RegistroSalida,
+    RotacionEntrada,
     TokenAcceso,
 )
 from app.limitador import limitador
@@ -56,8 +57,8 @@ async def mfa(request: Request, datos: MfaEntrada, sesion: Sesion, ip: IpCliente
 
 @router.post("/refrescar", response_model=ParTokens)
 @limitador.limit("30/minute")
-async def refrescar(request: Request, datos: RefrescoEntrada, sesion: Sesion, ip: IpCliente):
-    return await servicio.refrescar(sesion, datos.token_refresco, ip)
+async def refrescar(request: Request, datos: RotacionEntrada, sesion: Sesion, ip: IpCliente):
+    return await servicio.refrescar(sesion, datos.token_refresco, ip, datos.intento)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

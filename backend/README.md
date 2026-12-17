@@ -123,6 +123,7 @@ uv run alembic revision --autogenerate -m "descripcion del cambio"
 | `ENTORNO` | No | `produccion` en la imagen | `desarrollo`, `produccion` o `test`. En producción no existen `/docs` ni `/openapi.json` |
 | `CORS_ORIGENES` | No | vacío | Orígenes permitidos, separados por comas. Nunca `*`. El front propio va en el mismo origen y no lo necesita |
 | `API_PREFIJO` | No | vacío (`/api` en el compose) | Prefijo con el que el proxy publica la API. La API lo quita ella misma |
+| `AVISOS_FUNCION`, `AVISOS_REGION`, `AVISOS_CLAVE_ID`, `AVISOS_CLAVE_SECRETA` | No | vacío (avisos desactivados); región `eu-west-1` | Avisos al móvil con AWS Amplify. Ver [`docs/app-movil.md`](../docs/app-movil.md) |
 | `INGESTA_TOKEN` | Para el panel | vacío (ingesta desactivada) | Token de servicio compartido con los sensores. Mínimo 32 caracteres. **No** es un JWT de usuario |
 | `COOKIE_REFRESCO_RUTA` | No | `/auth/web` (`/api/auth/web` en el compose) | `Path` de la cookie de refresco tal como la ve el navegador |
 | `MFA_CLAVE` | Siempre | De desarrollo, solo en local | **Secreta.** Cifra los secretos TOTP (AES-GCM). Mínimo 32 caracteres, distinta de `JWT_SECRETO`. Si se pierde, ningún MFA vuelve a validar |

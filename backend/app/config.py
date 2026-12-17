@@ -58,6 +58,13 @@ class Configuracion(BaseSettings):
     github_client_id: str = ""
     github_client_secret: str = ""
 
+    # Avisos al móvil: función de AWS Amplify que los envía (movil-backend/). Solo se activan con
+    # los tres valores. Las credenciales son de un usuario de IAM que únicamente puede invocarla
+    avisos_funcion: str = ""
+    avisos_region: str = Field(default="eu-west-1", pattern=r"^[a-z]{2}(-[a-z]+)+-\d$")
+    avisos_clave_id: str = ""
+    avisos_clave_secreta: str = ""
+
     @property
     def es_produccion(self) -> bool:
         return self.entorno == "produccion"

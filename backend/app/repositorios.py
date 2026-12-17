@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modelos import (
     Categoria,
     CodigoRecuperacion,
+    Dispositivo,
     Empresa,
     Estado,
     IdentidadExterna,
@@ -224,23 +225,40 @@ class RepositorioTokens:
             select(TokenRefresco).where(TokenRefresco.hash_token == hash_token)
         )
 
-    async def consumir(self, token_id: int, momento: datetime) -> bool:
+    async def consumir(
+        self, token_id: int, momento: datetime, hash_intento: str | None = None
+    ) -> bool:
         """Marca el token como usado si nadie lo ha hecho antes. Atómico: con dos peticiones a la
         vez, la base de datos deja que solo una cambie la fila. False = ya estaba usado."""
         resultado = await self.sesion.execute(
             update(TokenRefresco)
             .where(TokenRefresco.id == token_id, TokenRefresco.revocado_en.is_(None))
-            .values(revocado_en=momento)
+            .values(revocado_en=momento, hash_intento=hash_intento)
             .execution_options(synchronize_session=False)
         )
         return resultado.rowcount == 1
 
-    async def revocar_familia(self, familia_id: str, momento: datetime) -> None:
-        await self.sesion.execute(
+    async def sucesor_sin_usar(self, token: TokenRefresco) -> bool:
+        """Si el token que sustituyó a este sigue vivo y nadie ha llegado a rotarlo."""
+        posteriores = list(
+            await self.sesion.scalars(
+                select(TokenRefresco).where(
+                    TokenRefresco.familia_id == token.familia_id, TokenRefresco.id > token.id
+                )
+            )
+        )
+        return any(t.revocado_en is None for t in posteriores) and not any(
+            t.hash_intento for t in posteriores
+        )
+
+    async def revocar_familia(self, familia_id: str, momento: datetime) -> int:
+        """Devuelve cuántos tokens quedaban vivos."""
+        resultado = await self.sesion.execute(
             update(TokenRefresco)
             .where(TokenRefresco.familia_id == familia_id, TokenRefresco.revocado_en.is_(None))
             .values(revocado_en=momento)
         )
+        return resultado.rowcount
 
     async def revocar_de_empresa(self, empresa_id: int, momento: datetime) -> None:
         de_la_empresa = select(Usuario.id).where(Usuario.empresa_id == empresa_id)
@@ -325,6 +343,74 @@ class RepositorioIdentidades:
             .order_by(IdentidadExterna.proveedor)
         )
         return list(await self.sesion.scalars(consulta))
+
+
+class RepositorioDispositivos:
+    def __init__(self, sesion: AsyncSession):
+        self.sesion = sesion
+
+    async def por_hash(self, hash_token: str) -> Dispositivo | None:
+        return await self.sesion.scalar(
+            select(Dispositivo).where(Dispositivo.hash_token == hash_token)
+        )
+
+    async def de_usuario(self, usuario_id: int) -> list[Dispositivo]:
+        """Del más reciente al más antiguo."""
+        return list(
+            await self.sesion.scalars(
+                select(Dispositivo)
+                .where(Dispositivo.usuario_id == usuario_id)
+                .order_by(Dispositivo.usado_en.desc(), Dispositivo.id.desc())
+            )
+        )
+
+    async def arns_vigentes(self, usuarios: Select, desde: datetime) -> list[str]:
+        """Los de esos usuarios que pueden entrar hoy: cuenta activa y empresa activa."""
+        return list(
+            await self.sesion.scalars(
+                select(Dispositivo.arn)
+                .join(Usuario, Usuario.id == Dispositivo.usuario_id)
+                .outerjoin(Empresa, Empresa.id == Usuario.empresa_id)
+                .where(
+                    Dispositivo.usuario_id.in_(usuarios),
+                    Dispositivo.usado_en > desde,
+                    Usuario.activo.is_(True),
+                    or_(Usuario.empresa_id.is_(None), Empresa.activa.is_(True)),
+                )
+                .distinct()
+            )
+        )
+
+    # Quitarle el dueño corta los avisos al momento. La fila se borra cuando AWS confirma que ha
+    # olvidado el teléfono: antes se perdería el ARN, que es la única forma de pedírselo
+
+    async def _soltar(self, *condiciones) -> None:
+        await self.sesion.execute(update(Dispositivo).where(*condiciones).values(usuario_id=None))
+
+    async def soltar_de_usuario(self, usuario_id: int) -> None:
+        await self._soltar(Dispositivo.usuario_id == usuario_id)
+
+    async def soltar_sin_uso(self, desde: datetime) -> None:
+        await self._soltar(Dispositivo.usado_en <= desde)
+
+    async def soltar_por_arn(self, arns: list[str]) -> None:
+        await self._soltar(Dispositivo.arn.in_(arns))
+
+    async def sueltos(self, limite: int) -> list[Dispositivo]:
+        return list(
+            await self.sesion.scalars(
+                select(Dispositivo)
+                .where(Dispositivo.usuario_id.is_(None))
+                .order_by(Dispositivo.id)
+                .limit(limite)
+            )
+        )
+
+    async def borrar_sueltos(self, ids: list[int]) -> None:
+        # Sin dueño todavía: entre medias el teléfono puede haberse vuelto a registrar
+        await self.sesion.execute(
+            delete(Dispositivo).where(Dispositivo.id.in_(ids), Dispositivo.usuario_id.is_(None))
+        )
 
 
 class RepositorioAuditoria:

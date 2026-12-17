@@ -56,7 +56,10 @@ interface Contador {
       </section>
 
       <section aria-label="Incidencias" class="cristal panel">
-        <form role="search" aria-label="Filtros" class="filtros" [formGroup]="filtros" (ngSubmit)="aplicar()">
+        <button type="button" class="btn btn-suave ver-filtros" [attr.aria-expanded]="verFiltros()" aria-controls="filtros-inc" (click)="verFiltros.set(!verFiltros())">
+          {{ verFiltros() ? 'Ocultar filtros' : 'Filtrar' }}{{ hayFiltros() && !verFiltros() ? ' · activos' : '' }}
+        </button>
+        <form id="filtros-inc" role="search" aria-label="Filtros" class="filtros plegable" [class.abiertos]="verFiltros()" [formGroup]="filtros" (ngSubmit)="aplicar()">
           <div class="campo">
             <label for="f-estado">Estado</label>
             <app-selector idCampo="f-estado" [compacto]="true" [opciones]="opcionesEstado" formControlName="estado" />
@@ -95,7 +98,7 @@ total 0<span class="cursor">_</span></pre>
           </div>
         } @else {
           <div class="tabla-contenedor">
-            <table class="tabla">
+            <table class="tabla en-tarjetas">
               <thead>
                 <tr>
                   <th scope="col">ID</th>
@@ -111,19 +114,19 @@ total 0<span class="cursor">_</span></pre>
               <tbody>
                 @for (f of filas(); track f.id) {
                   <tr class="fila">
-                    <td class="mono id">{{ codigoInc(f.id) }}</td>
-                    <td>
+                    <td class="mono id c-id">{{ codigoInc(f.id) }}</td>
+                    <td class="c-titulo">
                       <a [routerLink]="['/incidentes', f.id]" class="enlace-fila">
                         <span class="titulo-fila">{{ f.titulo }}</span>
                         <span class="categoria">{{ categoria(f.categoria) }}</span>
                       </a>
                     </td>
-                    @if (esAdmin()) { <td class="analista">{{ clientes.nombre(f.empresa_id) }}</td> }
-                    @if (esGestor()) { <td class="analista">{{ f.reportante_email }}</td> }
-                    <td><app-severidad [valor]="f.severidad" /></td>
-                    <td><app-estado [valor]="f.estado" /></td>
-                    <td class="analista">{{ f.analista_email ?? 'Sin asignar' }}</td>
-                    <td class="mono fecha">{{ f.actualizado_en | date: 'dd/MM HH:mm' }}</td>
+                    @if (esAdmin()) { <td class="analista c-dato" data-etiqueta="Cliente">{{ clientes.nombre(f.empresa_id) }}</td> }
+                    @if (esGestor()) { <td class="analista c-dato" data-etiqueta="Reportada por">{{ f.reportante_email }}</td> }
+                    <td class="c-sev"><app-severidad [valor]="f.severidad" /></td>
+                    <td class="c-estado"><app-estado [valor]="f.estado" /></td>
+                    <td class="analista c-dato" data-etiqueta="Analista">{{ f.analista_email ?? 'Sin asignar' }}</td>
+                    <td class="mono fecha c-fecha">{{ f.actualizado_en | date: 'dd/MM HH:mm' }}</td>
                   </tr>
                 }
               </tbody>
@@ -159,7 +162,7 @@ total 0<span class="cursor">_</span></pre>
     .valor { position: relative; font-family: var(--serif); font-weight: 600; font-size: 52px; line-height: 1; color: var(--color); text-shadow: 0 0 24px var(--halo); }
     .panel { border-radius: 24px; display: flex; flex-direction: column; }
     .filtros .ancho { flex-basis: 200px; }
-    .tabla { min-width: 900px; }
+    @media (min-width: 721px) { .tabla { min-width: 900px; } }
     .id { font-size: 12px; color: var(--apagado); white-space: nowrap; }
     .enlace-fila { display: flex; flex-direction: column; gap: 4px; color: var(--texto); text-decoration: none; }
     .enlace-fila:hover .titulo-fila { color: var(--oro-claro); }
@@ -172,6 +175,21 @@ total 0<span class="cursor">_</span></pre>
     .terminal { margin: 0; font-family: var(--mono); font-size: 13px; line-height: 1.6; color: var(--sangre-claro); text-shadow: 0 0 12px rgba(255, 77, 94, 0.5); }
     .grande { font-size: 34px; }
     .acciones { display: flex; flex-wrap: wrap; gap: 10px; }
+    @media (max-width: 720px) {
+      .pila { gap: 22px; }
+      .resumen { grid-template-columns: 1fr 1fr; gap: 10px; }
+      .contador-tarjeta { padding: 14px; gap: 6px; border-radius: 16px; }
+      .etiqueta-contador { letter-spacing: 1px; }
+      .valor { font-size: 34px; }
+      .fila { grid-template-columns: auto 1fr; }
+      .c-fecha { grid-area: 1 / 2; justify-self: end; }
+      .c-titulo { grid-area: 2 / 1 / auto / -1; }
+      .c-sev { grid-area: 3 / 1; }
+      .c-estado { grid-area: 3 / 2; justify-self: end; }
+      .titulo-fila { font-size: 16px; overflow-wrap: anywhere; }
+      /* Toda la tarjeta abre la incidencia */
+      .enlace-fila::after { content: ''; position: absolute; inset: 0; border-radius: 16px; }
+    }
   `,
 })
 export class Incidentes implements OnInit {
@@ -209,6 +227,8 @@ export class Incidentes implements OnInit {
   protected readonly cargando = signal(true);
   protected readonly fallo = signal<number | null>(null);
   protected readonly hayFiltros = signal(false);
+  /** En pantallas estrechas los filtros se pliegan. */
+  protected readonly verFiltros = signal(false);
   protected readonly contadores = signal<Contador[]>([
     { etiqueta: 'ABIERTOS', clase: 'abierto', valor: null },
     { etiqueta: 'EN ANÁLISIS', clase: 'analisis', valor: null },
@@ -284,6 +304,7 @@ export class Incidentes implements OnInit {
   aplicar(): void {
     const v = this.filtros.getRawValue();
     this.hayFiltros.set(Boolean(v.estado || v.severidad || v.categoria || v.empresa));
+    this.verFiltros.set(false);
     this.desplazamiento.set(0);
     void this.cargar();
   }

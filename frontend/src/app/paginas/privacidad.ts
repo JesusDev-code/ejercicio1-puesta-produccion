@@ -36,6 +36,10 @@ import { Marca } from '../ui/marca';
             </li>
             <li><strong>Verificación en dos pasos:</strong> el secreto de tu app de autenticación, cifrado, y el hash de tus códigos de recuperación.</li>
             <li><strong>Sesiones:</strong> el hash de los tokens de refresco, con su caducidad.</li>
+            <li>
+              <strong>App de Android:</strong> si activas los avisos, el hash del identificador que Firebase da a tu teléfono, la
+              referencia con la que AWS lo conoce y la última vez que abriste la app. La huella no sale nunca del teléfono.
+            </li>
             <li><strong>Incidencias</strong> que reportes o gestiones, con sus notas.</li>
             <li><strong>Auditoría:</strong> quién hizo qué acción, sobre qué recurso, desde qué IP y cuándo, incluidos los intentos de acceso fallidos.</li>
             <li>
@@ -50,6 +54,7 @@ import { Marca } from '../ui/marca';
           <ul>
             <li>Los datos de la cuenta, mientras exista la cuenta.</li>
             <li>Los eventos de los sensores, 30 días, salvo los enlazados a una incidencia, que se conservan como evidencia.</li>
+            <li>Los teléfonos con avisos, hasta que los desactivas, cierras sesión o pasas 7 días sin abrir la app.</li>
             <li>Las copias de seguridad, 7 días.</li>
             <li>Las incidencias y la auditoría, de forma indefinida: el borrado de incidencias es lógico.</li>
           </ul>
@@ -58,8 +63,9 @@ import { Marca } from '../ui/marca';
         <section aria-labelledby="p-terceros">
           <h2 id="p-terceros">Con quién se comparten</h2>
           <p>
-            Con nadie. No hay analítica, publicidad ni recursos cargados desde otros dominios. Google y GitHub solo intervienen si
-            eliges entrar con ellos, y solo para confirmar tu identidad.
+            No hay analítica, publicidad ni recursos cargados desde otros dominios. Google y GitHub solo intervienen si eliges entrar
+            con ellos, y solo para confirmar tu identidad. Si activas los avisos en la app de Android, pasan por AWS y por Firebase
+            (Google): reciben el identificador de tu teléfono y un texto genérico, nunca el contenido de una incidencia.
           </p>
         </section>
 

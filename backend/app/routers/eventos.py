@@ -3,7 +3,7 @@ import secrets
 import time
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request, status
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 
@@ -22,6 +22,7 @@ from app.esquemas import (
 )
 from app.limitador import limitador
 from app.modelos import EstadoTriaje, Rol, Severidad, TipoEvento
+from app.servicios import avisos
 from app.servicios import eventos as servicio
 from app.tiempo_real import difusor
 
@@ -46,8 +47,11 @@ async def token_ingesta(x_ingesta_token: Annotated[str | None, Header()] = None)
 # Servicio de confianza con token propio: un escaneo masivo contra el señuelo es justo lo que
 # hay que registrar entero, no recortar
 @limitador.exempt
-async def ingestar(lote: LoteEventos, sesion: Sesion) -> dict[str, int]:
-    return {"recibidos": await servicio.ingestar(sesion, lote.eventos)}
+async def ingestar(lote: LoteEventos, sesion: Sesion, tareas: BackgroundTasks) -> dict[str, int]:
+    recibidos, criticos = await servicio.ingestar(sesion, lote.eventos)
+    if criticos:
+        tareas.add_task(avisos.eventos_criticos, criticos)
+    return {"recibidos": recibidos}
 
 
 @router.get("", response_model=Pagina[EventoSalida])
