@@ -2,7 +2,7 @@
 
 # Solo librería estándar de Python: no se instala ni una dependencia. La imagen es diminuta
 # y la superficie de ataque, mínima.
-FROM python:3.13-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 # Parches del sistema publicados después de la imagen base. pip no hace falta para ejecutar la
 # aplicación y arrastra sus propias dependencias: fuera.
