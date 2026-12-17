@@ -39,6 +39,9 @@ JOBS = [
     ("deploy", "Despliegue en producción"),
 ]
 
+# Avisan, pero el despliegue no depende de ellos.
+SOLO_AVISAN = {"sbom"}
+
 MAX_PR = 5
 
 SUITES = [
@@ -82,13 +85,19 @@ def contar_junit(ruta: Path) -> dict | None:
 
 
 def seccion_veredicto(needs: dict) -> list[str]:
-    rotos = [nombre for clave, nombre in JOBS if needs.get(clave, {}).get("result") == "failure"]
+    fallan = [par for par in JOBS if needs.get(par[0], {}).get("result") == "failure"]
+    rotos = [nombre for clave, nombre in fallan if clave not in SOLO_AVISAN]
+    avisos = [nombre for clave, nombre in fallan if clave in SOLO_AVISAN]
     if not needs:
         return ["Sin datos de los jobs: el informe se ha generado fuera de la CI."]
     if rotos:
         return [
             f"Algo se ha roto ({'; '.join(rotos)}). Hasta que se arregle, no se despliega nada.",
         ]
+    if avisos:
+        desplegado = needs.get("deploy", {}).get("result") == "success"
+        estado = "Ya está en producción." if desplegado else "Esta ejecución no ha desplegado."
+        return [f"Ha fallado un paso que no bloquea el despliegue ({'; '.join(avisos)}). {estado}"]
     if needs.get("deploy", {}).get("result") == "success":
         return ["Todo en verde y ya está en producción. Buen momento para un café."]
     return ["Todo en verde. Esta ejecución no despliega (solo lo hace un push a `main`)."]

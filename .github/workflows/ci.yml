@@ -276,8 +276,9 @@ jobs:
       - name: SBOM del código (lockfiles de Python y JavaScript)
         run: |
           mkdir -p sbom resultados
-          mv entrada/sbom-*.cdx.json sbom/
+          # Antes de mover los SBOM de las imágenes, para que no se cuenten como parte del código
           trivy fs --quiet --format cyclonedx --skip-dirs entrada --output sbom/sbom-codigo.cdx.json .
+          mv entrada/sbom-*.cdx.json sbom/
 
       # Imagen de terceros: no se construye aquí, así que lo que encuentre no bloquea
       - name: PostgreSQL (SBOM y Trivy)
