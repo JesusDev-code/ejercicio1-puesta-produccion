@@ -209,7 +209,8 @@ export class Login implements OnInit {
       await this.router.navigate(['/']);
     } catch (e) {
       this.error.set(codigo(e));
-      this.mensaje.set(mensajeGeneral(e));
+      // 422: la API es más estricta que el formulario con el formato (p. ej. «ana@empresa», sin .com)
+      this.mensaje.set(codigo(e) === 422 ? 'Revisa el email: tiene que estar completo, como nombre@empresa.com.' : mensajeGeneral(e));
       this.form.controls.contrasena.reset();
     } finally {
       this.enviando.set(false);
