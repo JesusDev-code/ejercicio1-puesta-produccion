@@ -11,6 +11,7 @@ import {
   soloInvitados,
   soloMfaPorActivar,
   soloPendientes,
+  soloWeb,
 } from './core/guardas';
 import { Sesion } from './core/sesion';
 import { Shell } from './ui/shell';
@@ -90,12 +91,14 @@ export const routes: Routes = [
       },
       {
         path: 'mi-empresa',
+        canMatch: [soloWeb],
         title: 'Mi empresa · Kaelum Security',
         canActivate: [soloGestor],
         loadComponent: () => import('./paginas/mi-empresa').then((m) => m.MiEmpresa),
       },
       {
         path: 'usuarios',
+        canMatch: [soloWeb],
         title: 'Usuarios · Kaelum Security',
         canActivate: [soloAdmin],
         loadComponent: () => import('./paginas/usuarios').then((m) => m.Usuarios),
@@ -114,18 +117,21 @@ export const routes: Routes = [
       },
       {
         path: 'sensores',
+        canMatch: [soloWeb],
         title: 'Sensores · Kaelum Security',
         canActivate: [soloAdmin],
         loadComponent: () => import('./paginas/sensores').then((m) => m.Sensores),
       },
       {
         path: 'clientes',
+        canMatch: [soloWeb],
         title: 'Clientes · Kaelum Security',
         canActivate: [soloAdmin],
         loadComponent: () => import('./paginas/clientes').then((m) => m.ClientesPagina),
       },
       {
         path: 'auditoria',
+        canMatch: [soloWeb],
         title: 'Auditoría · Kaelum Security',
         canActivate: [soloAdmin],
         loadComponent: () => import('./paginas/auditoria').then((m) => m.Auditoria),

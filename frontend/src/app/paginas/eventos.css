@@ -72,8 +72,10 @@
   background: rgba(224, 30, 60, 0.24);
 }
 
-.tabla {
-  min-width: 1080px;
+@media (min-width: 721px) {
+  .tabla {
+    min-width: 1080px;
+  }
 }
 .tabla td {
   padding: 12px 14px;
@@ -203,7 +205,7 @@
 .acciones a + .btn {
   margin-left: 6px;
 }
-.compacto {
+.btn.compacto {
   min-height: 34px;
   padding: 0 12px;
   border-radius: 10px;
@@ -222,4 +224,68 @@
 }
 .vacio p {
   margin: 0;
+}
+
+@media (max-width: 720px) {
+  .fila {
+    grid-template-columns: 1fr auto;
+  }
+  .tabla .fila td {
+    padding: 0;
+    box-shadow: none;
+  }
+  .fila.t-nuevo {
+    box-shadow: inset 3px 0 0 rgba(224, 30, 60, 0.7);
+  }
+  .fila.t-revisado {
+    box-shadow: inset 3px 0 0 rgba(143, 211, 184, 0.6);
+  }
+  .c-evento,
+  .peticion,
+  .triaje,
+  .acciones {
+    grid-column: 1 / -1;
+  }
+  .c-evento {
+    order: -1;
+  }
+  .c-fecha {
+    grid-area: 2 / 2;
+    align-self: center;
+  }
+  .c-ip {
+    grid-area: 2 / 1;
+  }
+  .ip-enlace {
+    min-height: 44px;
+  }
+  .tipo {
+    white-space: normal;
+  }
+  .peticion {
+    max-width: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .nota {
+    max-width: none;
+    white-space: normal;
+  }
+  .form-nota {
+    min-width: 0;
+  }
+  .tabla .fila .acciones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    text-align: left;
+  }
+  .acciones .btn + .btn,
+  .acciones .btn + a,
+  .acciones a + .btn {
+    margin-left: 0;
+  }
+  .btn.compacto {
+    min-height: 44px;
+  }
 }

@@ -16,6 +16,9 @@ export const soloInvitados: CanActivateFn = () =>
 /** canMatch: la ruta solo existe en la web y para quien no ha entrado (la landing pública). */
 export const sinSesion: CanMatchFn = () => !inject(ENTORNO).almacen && !inject(Sesion).autenticado();
 
+/** Administración: en la app esas rutas no existen. Es comodidad, no seguridad: autoriza la API. */
+export const soloWeb: CanMatchFn = () => !inject(ENTORNO).movil;
+
 export const soloAdmin: CanActivateFn = () =>
   inject(Sesion).esAdmin() || inject(Router).createUrlTree(['/incidentes']);
 

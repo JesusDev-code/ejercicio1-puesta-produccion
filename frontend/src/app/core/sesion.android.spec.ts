@@ -31,7 +31,7 @@ describe('Sesion en la app de Android', () => {
       providers: [
         provideHttpClient(withXhr(), withInterceptors([interceptorApi, interceptorOrigen])),
         provideHttpClientTesting(),
-        { provide: ENTORNO, useValue: { api: API, almacen } },
+        { provide: ENTORNO, useValue: { api: API, almacen, movil: null } },
       ],
     });
     sesion = TestBed.inject(Sesion);
@@ -87,12 +87,14 @@ describe('Sesion en la app de Android', () => {
     await turno();
     backend.expectOne(`${API}/api/auth/refrescar`).error(new ProgressEvent('error'));
     await sinRed;
+    expect(sesion.sinComprobar()).toBe(true);
     expect(guardado).toBe('refresco-1');
 
     const rechazado = sesion.restaurar();
     await turno();
     backend.expectOne(`${API}/api/auth/refrescar`).flush(null, { status: 401, statusText: 'No' });
     await rechazado;
+    expect(sesion.sinComprobar()).toBe(false);
     expect(guardado).toBeNull();
   });
 

@@ -273,7 +273,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.compacto {
+.btn.compacto {
   min-height: 34px;
   padding: 0 14px;
   border-radius: 10px;
@@ -302,4 +302,35 @@
 .cliente-feed {
   font-size: 12px;
   color: var(--oro);
+}
+
+@media (max-width: 720px) {
+  .controles {
+    flex-wrap: wrap;
+    gap: 10px;
+    width: 100%;
+  }
+  .controles .vivo {
+    flex: 1 1 100%;
+  }
+  .rango {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .kpis {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .kpi {
+    padding: 14px;
+  }
+  .kpi .etiqueta {
+    letter-spacing: 1px;
+  }
+  .hero {
+    font-size: 34px;
+  }
+  .btn.compacto {
+    min-height: 44px;
+  }
 }

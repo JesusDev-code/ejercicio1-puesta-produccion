@@ -1,5 +1,9 @@
 {
   "appId": "io.github.jesusdevcode.umbral",
   "appName": "Umbral",
-  "webDir": "dist/android/browser"
+  "webDir": "dist/android/browser",
+  "backgroundColor": "#07050a",
+  "plugins": {
+    "SystemBars": { "style": "DARK", "initialViewportFitValueHint": "cover" }
+  }
 }

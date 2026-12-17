@@ -20,6 +20,9 @@ import { PanelMfa } from '../ui/panel-mfa';
       <header class="textos">
         <span class="ruta">~/cuenta</span>
         <h1 class="titulo">Mi cuenta</h1>
+        @if (enApp) {
+          <button type="button" class="btn btn-suave salir" (click)="salir()">Cerrar sesión</button>
+        }
       </header>
 
       <div class="columnas">
@@ -138,6 +141,7 @@ import { PanelMfa } from '../ui/panel-mfa';
   styles: `
     .pila { display: flex; flex-direction: column; gap: 28px; }
     .textos { display: flex; flex-direction: column; gap: 10px; }
+    .salir { align-self: flex-start; }
     .columnas { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
     .tarjeta { border-radius: 24px; display: flex; flex-direction: column; gap: 22px; }
     .datos-cuenta { flex: 1 1 300px; padding: 30px; }
@@ -280,6 +284,12 @@ export class Cuenta implements OnInit {
     } finally {
       this.ocupado.set(false);
     }
+  }
+
+  /** En la web el botón está en el menú lateral. */
+  async salir(): Promise<void> {
+    await this.sesion.salir();
+    await this.router.navigate(['/']);
   }
 
   async cambiar(): Promise<void> {

@@ -28,6 +28,8 @@ export class Sesion {
   readonly autenticado = computed(() => this.usuario() !== null);
   readonly esAdmin = computed(() => this.usuario()?.rol === 'admin');
   readonly esGestor = computed(() => this.usuario()?.rol === 'gestor');
+  /** La app arrancó sin red: hay un token guardado, pero no se ha podido comprobar. */
+  readonly sinComprobar = signal(false);
   /** Recién registrada y sin empresa: la consola entera le está cerrada. */
   readonly pendiente = computed(() => this.usuario()?.pendiente === true);
   /** Personal sin MFA: hasta activarlo, la consola le está cerrada. */
@@ -79,8 +81,11 @@ export class Sesion {
     try {
       await firstValueFrom(this.refrescar());
       await this.cargarUsuario();
-    } catch {
+      this.sinComprobar.set(false);
+    } catch (e) {
       this.limpiar();
+      // En la app el token sigue guardado: pedir la contraseña por falta de cobertura sobra
+      this.sinComprobar.set(this.almacen !== null && e instanceof HttpErrorResponse && e.status === 0);
     }
   }
 

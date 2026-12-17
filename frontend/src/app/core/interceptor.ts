@@ -1,8 +1,9 @@
-import { HttpErrorResponse, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
+import { HttpErrorResponse, HttpInterceptorFn, HttpRequest, HttpResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { catchError, switchMap, throwError } from 'rxjs';
+import { catchError, switchMap, tap, throwError } from 'rxjs';
 
+import { Conexion } from './conexion';
 import { ENTORNO } from './entorno';
 import { Sesion } from './sesion';
 
@@ -47,8 +48,19 @@ export const interceptorApi: HttpInterceptorFn = (req, next) => {
 /**
  * Va el último: completa las rutas /api/ con el origen de la API. Los demás trabajan siempre con
  * rutas relativas, y por eso el Bearer solo se añade a peticiones que acaban en la API propia.
+ * Cada respuesta dice además si hay conexión.
  */
 export const interceptorOrigen: HttpInterceptorFn = (req, next) => {
   const { api } = inject(ENTORNO);
-  return next(api && req.url.startsWith('/api/') ? req.clone({ url: api + req.url }) : req);
+  if (!api || !req.url.startsWith('/api/')) return next(req);
+
+  const conexion = inject(Conexion);
+  return next(req.clone({ url: api + req.url })).pipe(
+    tap({
+      next: (e) => {
+        if (e instanceof HttpResponse) conexion.sinRed.set(false);
+      },
+      error: (e: unknown) => conexion.sinRed.set(e instanceof HttpErrorResponse && e.status === 0),
+    }),
+  );
 };

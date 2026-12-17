@@ -79,6 +79,14 @@ Diferencias con la web:
 - La dirección de la API está en `src/app/core/plataforma.android.ts` y en esa CSP. Una prueba E2E
   comprueba que coinciden.
 - Sin conexión la sesión no se cierra: solo se borra si la API rechaza el token.
+- Sin conexión se muestra un aviso, y al abrir la app sin red una pantalla para reintentar.
+- La navegación es una barra inferior (`ui/barra-app.ts`). Clientes, usuarios, sensores, auditoría y
+  la gestión de la empresa solo están en la web.
+- El botón atrás de Android lo resuelve `core/atras.ts`: cierra un desplegable abierto, vuelve a la
+  pantalla anterior o a la inicial, y desde esta deja la app en segundo plano.
+
+Las pruebas E2E usan una pantalla de 360 píxeles de ancho y fallan si algo se sale por la derecha.
+Con `CAPTURAS=<carpeta>` guardan además una imagen de cada pantalla.
 
 `e2e/app-android.spec.ts` prueba esta compilación en Chromium contra la API real, con el almacén
 nativo simulado. El cifrado con el Keystore solo se puede comprobar en un dispositivo.

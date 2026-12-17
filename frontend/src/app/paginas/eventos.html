@@ -15,7 +15,10 @@
   }
 
   <section aria-label="Eventos" class="cristal panel">
-    <form role="search" aria-label="Filtros de eventos" class="filtros" [formGroup]="filtros" (ngSubmit)="aplicar()">
+    <button type="button" class="btn btn-suave ver-filtros" [attr.aria-expanded]="verFiltros()" aria-controls="filtros-ev" (click)="verFiltros.set(!verFiltros())">
+      {{ verFiltros() ? 'Ocultar filtros' : 'Filtrar' }}{{ hayFiltros() && !verFiltros() ? ' · activos' : '' }}
+    </button>
+    <form id="filtros-ev" role="search" aria-label="Filtros de eventos" class="filtros plegable" [class.abiertos]="verFiltros()" [formGroup]="filtros" (ngSubmit)="aplicar()">
       <div class="campo">
         <label for="ev-empresa">Cliente</label>
         <app-selector idCampo="ev-empresa" [compacto]="true" [opciones]="clientes.opcionesFiltro()" formControlName="empresa" />
@@ -62,7 +65,7 @@
       </div>
     } @else {
       <div class="tabla-contenedor">
-        <table class="tabla">
+        <table class="tabla en-tarjetas">
           <thead>
             <tr>
               <th scope="col">FECHA</th>
@@ -76,8 +79,8 @@
           <tbody>
             @for (e of filas(); track e.id) {
               <tr class="fila" [class]="'fila ' + TRIAJE[e.estado_triaje].clase">
-                <td class="mono fecha">{{ e.fecha | date: 'dd/MM HH:mm:ss' }}</td>
-                <td>
+                <td class="mono fecha c-fecha">{{ e.fecha | date: 'dd/MM HH:mm:ss' }}</td>
+                <td class="c-evento">
                   <div class="evento">
                     <span class="sev" [class]="'sev s-' + e.severidad" [title]="SEV[e.severidad].nombre"></span>
                     <div class="evento-textos">
@@ -86,7 +89,7 @@
                     </div>
                   </div>
                 </td>
-                <td>
+                <td class="c-ip">
                   <button type="button" class="ip-enlace mono" [title]="'Ver solo los eventos de ' + e.origen_ip" (click)="filtrarIp(e.origen_ip)">{{ e.origen_ip }}</button>
                 </td>
                 <td class="peticion mono" [title]="e.metodo + ' ' + e.ruta + (e.agente ? '\n' + e.agente : '')">{{ e.metodo }} {{ e.ruta }}</td>

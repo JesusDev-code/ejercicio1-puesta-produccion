@@ -239,6 +239,9 @@
 }
 
 @media (max-width: 720px) {
+  .volver {
+    padding: 10px 0;
+  }
   .ciclo {
     padding: 18px;
   }

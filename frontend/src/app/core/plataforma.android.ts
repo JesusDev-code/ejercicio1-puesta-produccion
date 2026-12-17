@@ -1,3 +1,4 @@
+import { App } from '@capacitor/app';
 import { registerPlugin } from '@capacitor/core';
 
 import type { Entorno } from './entorno';
@@ -19,5 +20,9 @@ export const PLATAFORMA: Entorno = {
     leer: async () => (await nativo.leer()).valor ?? null,
     guardar: (valor) => nativo.guardar({ valor }),
     borrar: () => nativo.borrar(),
+  },
+  movil: {
+    alPulsarAtras: (accion) => void App.addListener('backButton', accion),
+    minimizar: () => void App.minimizeApp(),
   },
 };
