@@ -1,6 +1,6 @@
 // Entorno E2E completo, sin Docker y sin tocar nada real:
 //
-//   1. Compila el front para producción.
+//   1. Compila el front para producción, y la variante de la app de Android.
 //   2. Crea una BD SQLite nueva, aplica las migraciones y siembra clientes y cuentas.
 //   3. Arranca la API real con su autenticación propia (JWT + cookie de refresco).
 //   4. Sirve el build con las MISMAS cabeceras que nginx (leídas de nginx/cabeceras-seguridad.conf,
@@ -38,6 +38,8 @@ const entornoApi = {
   // lo prueba tests/test_auth.py::test_rate_limit_en_login, que es su sitio
   LIMITADOR_ACTIVO: 'false',
   INGESTA_TOKEN,
+  // El origen de la app de Android, igual que en producción (app-android.spec.ts)
+  CORS_ORIGENES: 'https://localhost',
   API_PREFIJO: '/api',
   PYTHONUTF8: '1',
 };
@@ -171,6 +173,7 @@ mkdirSync(DIR_BD, { recursive: true });
 
 if (!process.env.E2E_SIN_BUILD) {
   execSync('npx ng build', { cwd: WEB, stdio: 'inherit' });
+  execSync('npx ng build --configuration production,android', { cwd: WEB, stdio: 'inherit' });
 }
 
 execSync('uv run alembic upgrade head', { cwd: BACKEND, env: entornoApi, stdio: 'inherit' });

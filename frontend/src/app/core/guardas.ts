@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, CanMatchFn, Router } from '@angular/router';
 
+import { ENTORNO } from './entorno';
 import { Sesion } from './sesion';
 
 // Las guardas solo deciden qué pantalla se pinta. Quien autoriza es la API: un usuario que
@@ -12,8 +13,8 @@ export const requiereSesion: CanActivateFn = () =>
 export const soloInvitados: CanActivateFn = () =>
   !inject(Sesion).autenticado() || inject(Router).createUrlTree(['/']);
 
-/** canMatch: la ruta solo existe para quien no ha entrado (la landing pública). */
-export const sinSesion: CanMatchFn = () => !inject(Sesion).autenticado();
+/** canMatch: la ruta solo existe en la web y para quien no ha entrado (la landing pública). */
+export const sinSesion: CanMatchFn = () => !inject(ENTORNO).almacen && !inject(Sesion).autenticado();
 
 export const soloAdmin: CanActivateFn = () =>
   inject(Sesion).esAdmin() || inject(Router).createUrlTree(['/incidentes']);

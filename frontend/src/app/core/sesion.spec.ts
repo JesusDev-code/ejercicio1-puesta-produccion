@@ -27,7 +27,7 @@ describe('Sesion', () => {
     const login = backend.expectOne('/api/auth/web/login');
     expect(login.request.body).toEqual({ email: 'admin@kaelum.example.com', contrasena: 'x' });
     login.flush(TOKEN);
-    await Promise.resolve();
+    await new Promise((r) => setTimeout(r));
     backend.expectOne('/api/usuarios/yo').flush(USUARIO);
     await entrada;
 
@@ -52,7 +52,7 @@ describe('Sesion', () => {
     const mfa = backend.expectOne('/api/auth/web/mfa');
     expect(mfa.request.body).toEqual({ desafio: 'desafio-1', codigo: '123456' });
     mfa.flush(TOKEN);
-    await Promise.resolve();
+    await new Promise((r) => setTimeout(r));
     backend.expectOne('/api/usuarios/yo').flush(USUARIO);
     await paso;
     expect(sesion.tokenAcceso()).toBe('acceso-1');

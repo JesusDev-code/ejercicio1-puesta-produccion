@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, switchMap, throwError } from 'rxjs';
 
+import { ENTORNO } from './entorno';
 import { Sesion } from './sesion';
 
 /**
@@ -30,7 +31,9 @@ export const interceptorApi: HttpInterceptorFn = (req, next) => {
         return throwError(() => error);
       }
       return sesion.refrescar().pipe(
-        catchError(() => {
+        catchError((fallo: unknown) => {
+          // Sin red no se sabe si la sesión sigue viva: no se cierra por perder la cobertura
+          if (fallo instanceof HttpErrorResponse && fallo.status === 0) return throwError(() => fallo);
           sesion.limpiar();
           void router.navigate(['/login'], { queryParams: { caducada: 1 } });
           return throwError(() => error);
@@ -39,4 +42,13 @@ export const interceptorApi: HttpInterceptorFn = (req, next) => {
       );
     }),
   );
+};
+
+/**
+ * Va el último: completa las rutas /api/ con el origen de la API. Los demás trabajan siempre con
+ * rutas relativas, y por eso el Bearer solo se añade a peticiones que acaban en la API propia.
+ */
+export const interceptorOrigen: HttpInterceptorFn = (req, next) => {
+  const { api } = inject(ENTORNO);
+  return next(api && req.url.startsWith('/api/') ? req.clone({ url: api + req.url }) : req);
 };

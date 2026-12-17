@@ -65,7 +65,13 @@ export const routes: Routes = [
       {
         path: '',
         pathMatch: 'full',
-        redirectTo: () => (inject(Sesion).esAdmin() ? 'monitorizacion' : 'incidentes'),
+        redirectTo: () => {
+          const sesion = inject(Sesion);
+          // Solo pasa en la app, que no tiene landing: sin esto, cerrar sesión desde /incidentes
+          // redirige a la misma URL y el router no se mueve
+          if (!sesion.autenticado()) return '/login';
+          return sesion.esAdmin() ? 'monitorizacion' : 'incidentes';
+        },
       },
       {
         path: 'incidentes',

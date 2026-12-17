@@ -77,6 +77,19 @@
                 "fonts": false
               }
             },
+            "android": {
+              "outputPath": "dist/android",
+              "index": {
+                "input": "src/index.android.html",
+                "output": "index.html"
+              },
+              "fileReplacements": [
+                {
+                  "replace": "src/app/core/plataforma.ts",
+                  "with": "src/app/core/plataforma.android.ts"
+                }
+              ]
+            },
             "development": {
               "optimization": false,
               "extractLicenses": false,

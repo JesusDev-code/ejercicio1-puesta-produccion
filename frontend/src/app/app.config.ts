@@ -8,7 +8,7 @@ import {
 import { provideRouter, withComponentInputBinding, withNavigationErrorHandler } from '@angular/router';
 
 import { routes } from './app.routes';
-import { interceptorApi } from './core/interceptor';
+import { interceptorApi, interceptorOrigen } from './core/interceptor';
 import { Sesion } from './core/sesion';
 import { recargarSiVersionVieja } from './core/version';
 
@@ -17,8 +17,8 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     // Tras un despliegue, una pestaña abierta con el build viejo recarga en vez de quedarse muda
     provideRouter(routes, withComponentInputBinding(), withNavigationErrorHandler((e) => recargarSiVersionVieja(e))),
-    provideHttpClient(withFetch(), withInterceptors([interceptorApi])),
-    // Antes de pintar nada: si la cookie de refresco sigue viva, se recupera la sesión
+    provideHttpClient(withFetch(), withInterceptors([interceptorApi, interceptorOrigen])),
+    // Antes de pintar nada: si el token de refresco sigue vivo, se recupera la sesión
     provideAppInitializer(() => inject(Sesion).restaurar()),
   ],
 };

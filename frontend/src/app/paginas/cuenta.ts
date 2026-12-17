@@ -5,6 +5,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { Api } from '../core/api';
 import { codigo, detalle, mensajeGeneral } from '../core/errores';
+import { ENTORNO } from '../core/entorno';
 import { PROVEEDORES, ProveedorOAuth, ROLES } from '../core/modelos';
 import { Sesion } from '../core/sesion';
 import { MINIMO_CONTRASENA, coinciden } from '../core/validadores';
@@ -95,6 +96,7 @@ import { PanelMfa } from '../ui/panel-mfa';
       <div class="columnas">
         <app-panel-mfa class="mitad" />
 
+        @if (!enApp) {
         <section aria-labelledby="c-vinculos" class="cristal tarjeta vinculos mitad">
           <div class="textos-seguridad">
             <span class="etiqueta-mono">ACCESO EXTERNO</span>
@@ -129,6 +131,7 @@ import { PanelMfa } from '../ui/panel-mfa';
             <p class="nota">Vincular solo se hace desde aquí, con tu sesión abierta: así nadie puede enlazar su cuenta de Google a la tuya.</p>
           }
         </section>
+        }
       </div>
     </div>
   `,
@@ -190,6 +193,8 @@ export class Cuenta implements OnInit {
   });
   private readonly router = inject(Router);
   private readonly parametros = inject(ActivatedRoute).snapshot.queryParamMap;
+  /** Vincular Google o GitHub necesita salir al navegador: solo en la web. */
+  protected readonly enApp = inject(ENTORNO).almacen !== null;
   protected readonly nombres = PROVEEDORES;
   protected readonly proveedores = signal<ProveedorOAuth[]>([]);
   protected readonly ocupado = signal(false);
@@ -214,10 +219,12 @@ export class Cuenta implements OnInit {
   ngOnInit(): void {
     // Datos frescos: el rol o el estado pueden haber cambiado desde el login
     void this.sesion.cargarUsuario().catch(() => undefined);
-    this.api.proveedoresOAuth().then(
-      (p) => this.proveedores.set(p),
-      () => this.proveedores.set([]),
-    );
+    if (!this.enApp) {
+      this.api.proveedoresOAuth().then(
+        (p) => this.proveedores.set(p),
+        () => this.proveedores.set([]),
+      );
+    }
     // La vuelta de una vinculación deja ?vinculado=… o ?error_vinculo=1: se lee una vez y se quita
     if (this.parametros.keys.length) void this.router.navigate([], { replaceUrl: true });
   }

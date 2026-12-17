@@ -17,6 +17,11 @@ export interface TokenAcceso {
   expira_en_segundos: number;
 }
 
+/** Respuesta de /auth/* (sin /web): para clientes sin cookie, el refresco viaja en el cuerpo. */
+export interface ParTokens extends TokenAcceso {
+  token_refresco: string;
+}
+
 /** Respuesta del login con MFA activo: aún no hay sesión, solo un desafío para /auth/web/mfa. */
 export interface DesafioMfa {
   mfa_requerido: true;

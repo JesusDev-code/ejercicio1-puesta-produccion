@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <!-- En la app no hay nginx que envíe la CSP: va aquí. Frente a la de la web, connect-src apunta a
+       la API y el nonce es fijo, así que solo se admite para estilos, nunca para scripts. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'nonce-umbral-android'; font-src 'self'; img-src 'self'; connect-src https://ejercicios-de-ciberseguridad-apiincident-d84d64-51-77-145-58.sslip.io; base-uri 'self'; form-action 'self'; object-src 'none'; require-trusted-types-for 'script'; trusted-types angular angular#bundler">
+  <title>Umbral</title>
+  <base href="/">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+</head>
+<body>
+  <app-root ngCspNonce="umbral-android"></app-root>
+</body>
+</html>

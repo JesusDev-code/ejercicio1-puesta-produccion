@@ -62,6 +62,27 @@ frontend/
 
 ---
 
+## App de Android
+
+La misma consola, empaquetada con Capacitor. `npm run build:android` compila la variante `android`
+y la copia al proyecto nativo; el APK de depuración se genera con `./gradlew assembleDebug` desde
+`android/` y queda en `android/app/build/outputs/apk/debug/`. Hace falta Node 24, el JDK de Android
+Studio y el SDK de Android 37.
+
+Diferencias con la web:
+
+- La app se sirve desde `https://localhost`, así que la API tiene que admitir ese origen:
+  `CORS_ORIGENES=https://localhost`.
+- No usa cookies. El token de refresco se cifra con una clave del Android Keystore
+  (`AlmacenSeguroPlugin.java`) y el de acceso sigue solo en memoria.
+- La CSP va en `src/index.android.html`, porque no hay nginx delante.
+- La dirección de la API está en `src/app/core/plataforma.android.ts` y en esa CSP. Una prueba E2E
+  comprueba que coinciden.
+- Sin conexión la sesión no se cierra: solo se borra si la API rechaza el token.
+
+`e2e/app-android.spec.ts` prueba esta compilación en Chromium contra la API real, con el almacén
+nativo simulado. El cifrado con el Keystore solo se puede comprobar en un dispositivo.
+
 ## Tests
 
 ### Unitarios (Vitest + jsdom)
