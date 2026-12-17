@@ -1,0 +1,164 @@
+name: App Android
+
+# Compila la app, la analiza con MobSF y, con una etiqueta app-vX.Y.Z, publica el APK firmado.
+# Va aparte de ci.yml: la app no se despliega con la web y no tiene que retrasarla.
+on:
+  push:
+    branches: [main]
+    paths: &rutas
+      - "frontend/**"
+      - "movil-backend/**"
+      - "scripts/mobsf.py"
+      - ".github/workflows/app-android.yml"
+    tags: ["app-v*"]
+  pull_request:
+    paths: *rutas
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-android-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Dependencias
+        working-directory: frontend
+        run: npm ci --no-fund
+
+      - name: Compilación web de la app
+        working-directory: frontend
+        run: npm run build:android
+
+      # Clave de usar y tirar: MobSF analiza la misma compilación que se publica, pero este APK no
+      # sirve para actualizar la app de nadie
+      - name: APK y lint de Android
+        working-directory: frontend/android
+        run: |
+          export UMBRAL_FIRMA_FICHERO="$RUNNER_TEMP/prueba.jks"
+          UMBRAL_FIRMA_CLAVE="$(openssl rand -hex 16)"
+          export UMBRAL_FIRMA_CLAVE
+          keytool -genkeypair -keystore "$UMBRAL_FIRMA_FICHERO" -storepass:env UMBRAL_FIRMA_CLAVE \
+            -alias umbral -keyalg RSA -keysize 3072 -validity 1 -dname "CN=CI"
+          bash ./gradlew --no-daemon :app:assembleRelease :app:lintRelease
+
+      - name: MobSF
+        run: |
+          MOBSF_CLAVE="$(openssl rand -hex 32)"
+          export MOBSF_CLAVE
+          docker run -d --name mobsf -p 127.0.0.1:8000:8000 -e MOBSF_API_KEY="$MOBSF_CLAVE" \
+            opensecurity/mobile-security-framework-mobsf:v4.4.5@sha256:0accb4003290280d5372cddf162edd9f177202362fd07080240d6ff47bcadd55
+          python3 scripts/mobsf.py frontend/android/app/build/outputs/apk/release/app-release.apk resultados/mobsf.json
+
+      - name: Informes
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: informes-app
+          path: |
+            resultados/mobsf.json
+            frontend/android/app/build/reports/lint-results-release.html
+          if-no-files-found: ignore
+          retention-days: 30
+
+  amplify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: movil-backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: movil-backend/package-lock.json
+
+      - run: npm ci --no-fund
+
+      - name: npm audit (lo que se despliega)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Tipos y pruebas
+        run: npm run comprobar && npm test
+
+  # Solo con una etiqueta app-v*. El environment permite exigir una aprobación antes de firmar.
+  publicar:
+    if: startsWith(github.ref, 'refs/tags/app-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [apk, amplify]
+    environment: app-android
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Versión
+        run: |
+          version="${GITHUB_REF_NAME#app-v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "La etiqueta tiene que ser app-vX.Y.Z"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # Sin caché: lo que se firma no debe depender de lo que haya guardado otra ejecución
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Compilación web de la app
+        working-directory: frontend
+        run: npm ci --no-fund && npm run build:android
+
+      - name: APK firmado
+        working-directory: frontend/android
+        env:
+          FIRMA_B64: ${{ secrets.ANDROID_FIRMA_B64 }}
+          UMBRAL_FIRMA_CLAVE: ${{ secrets.ANDROID_FIRMA_CLAVE }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          [ -n "$FIRMA_B64" ] || { echo "Falta el secreto ANDROID_FIRMA_B64"; exit 1; }
+          export UMBRAL_FIRMA_FICHERO="$RUNNER_TEMP/umbral.jks"
+          trap 'rm -f "$UMBRAL_FIRMA_FICHERO"' EXIT
+          printf '%s' "$FIRMA_B64" | base64 -d > "$UMBRAL_FIRMA_FICHERO"
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json; fi
+          bash ./gradlew --no-daemon "-PversionApp.codigo=$GITHUB_RUN_NUMBER" "-PversionApp.nombre=$VERSION" :app:assembleRelease
+
+      - name: Publicación en GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir salida
+          cp frontend/android/app/build/outputs/apk/release/app-release.apk "salida/umbral-$VERSION.apk"
+          (cd salida && sha256sum "umbral-$VERSION.apk" > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" salida/* --repo "$GITHUB_REPOSITORY" --title "Umbral para Android $VERSION" --generate-notes

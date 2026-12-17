@@ -60,12 +60,15 @@ separado, y tiene su propio README.
 │   ├── medicion/            Peticiones por minuto de un usuario real (Playwright)
 │   ├── nginx/               Configuración de nginx y cabeceras de seguridad (CSP)
 │   └── Dockerfile           Build de Angular + nginx sin privilegios
+│   ├── android/             Proyecto nativo de la app (Capacitor)
+├── movil-backend/           Función de avisos de la app (AWS Amplify) → movil-backend/README.md
 ├── senuelo/                 Señuelo (honeypot de registro) y generador de demo → senuelo/README.md
 ├── postman/                 Colección de la API y entornos           → postman/README.md
 ├── estres/                  Pruebas de carga y estrés (Locust)        → estres/README.md
 ├── scripts/                 Utilidades de operación (cuentas de evaluación)
 ├── docs/
 │   ├── UMBRAL.md            Documentación funcional y de seguridad completa
+│   ├── app-movil.md         App de Android: avisos, seguridad y puesta en marcha
 │   ├── presupuesto.md       Presupuesto de producción por proveedor y nivel de usuarios
 │   └── img/                 Gráficos del presupuesto y de las pruebas de estrés
 ├── .github/workflows/ci.yml Integración y despliegue continuos
@@ -255,6 +258,11 @@ frontend ─────────┴──► e2e ─────────
 | `deploy` | Solo en push a `main` y si **todo** lo anterior pasa: despliega el compose vía API de Dokploy |
 | `informe` | Siempre, al final: genera el informe del proyecto (ver abajo) |
 
+La app de Android tiene su propio flujo,
+[`.github/workflows/app-android.yml`](.github/workflows/app-android.yml): compila el APK, pasa el lint
+de Android y MobSF, prueba la función de Amplify y, con una etiqueta `app-vX.Y.Z`, publica el APK
+firmado en GitHub.
+
 El auto-deploy de Dokploy está **desactivado**: el único camino a producción es pasar la CI. Si
 no, los controles serían un aviso, no una barrera. El job `deploy` usa los secrets
 `DOKPLOY_URL`, `DOKPLOY_API_KEY` y `DOKPLOY_COMPOSE_ID` del environment `production` de GitHub.
@@ -309,6 +317,7 @@ Dominios, variables, puesta en marcha desde cero y restauración de copias:
 | Documento | Contenido |
 |---|---|
 | [`docs/UMBRAL.md`](docs/UMBRAL.md) | Documentación completa: funcionalidad, roles, multiempresa, autenticación, seguridad capa a capa, OWASP, pruebas (también de carga y estrés) y decisiones de diseño |
+| [`docs/app-movil.md`](docs/app-movil.md) | App de Android: cómo funciona, avisos con AWS Amplify, revisión de seguridad y puesta en marcha |
 | [`docs/presupuesto.md`](docs/presupuesto.md) | Coste de poner en producción y mantener Umbral en AWS, Render, Azure, Google Cloud y OVHcloud, para niveles de usuarios bajo, medio y alto |
 | [`backend/README.md`](backend/README.md) | API: arranque, variables de entorno, endpoints, migraciones, CLI, backups |
 | [`frontend/README.md`](frontend/README.md) | SPA: arranque, estructura, decisiones de seguridad, tests unitarios y E2E |
