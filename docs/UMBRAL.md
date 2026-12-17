@@ -714,9 +714,9 @@ que configurar un *Volume Backup* hacia S3 en Dokploy.
 | **Unitarias del front** | Vitest (`ng test`) | Sesión, interceptor, guardas, servicio de clientes, errores, utilidades | 64 |
 | **E2E** | Playwright | Flujos completos en un navegador real contra la pila entera | 24 |
 | **Colección de API** | Postman / Newman | Roles, registro e invitaciones, IDOR, tokens manipulados, refresh tokens, revocación, aislamiento, rate limit | 126 peticiones, 191 comprobaciones |
-| **Carga y estrés** | Locust | Capacidad, punto de ruptura, recuperación tras un pico y limitadores, en local y en producción (sección 16) | 5 perfiles |
+| **Carga y estrés** | Locust | Capacidad, punto de ruptura, recuperación tras un pico y limitadores, en local y en producción, y control de regresiones en la CI (sección 16) | 6 perfiles |
 | **Seguridad estática** | ruff (reglas `S`), bandit | Código de la API | — |
-| **Dependencias** | pip-audit, npm audit, Dependabot | Backend, estrés y front, en cada push y cada semana | — |
+| **Dependencias** | pip-audit, npm audit, Trivy, Dependabot | Backend, estrés, front e imágenes Docker, en cada push y cada semana | — |
 
 ```bash
 cd backend
@@ -809,21 +809,23 @@ En cada push y pull request:
 
 1. **Backend**: `ruff` (lint y formato) → `bandit` → `pip-audit --strict` → `pytest` contra un
    PostgreSQL 17 real → lint y tests del señuelo.
-2. **Imagen de la API**: build y comprobación de que no corre como root.
+2. **Imagen de la API**: build, comprobación de que no corre como root y análisis con Trivy.
 3. **Frontend**: `npm audit` de las dependencias de runtime (nivel alto) → tests unitarios
-   (Vitest) → build → imagen sin root.
-4. **Imagen del señuelo**: build y comprobación de que no corre como root.
+   (Vitest) → build → imagen sin root → Trivy.
+4. **Imagen del señuelo**: build, comprobación de que no corre como root y análisis con Trivy.
 5. **E2E**: la suite de Playwright completa. Si falla, sube el informe, las trazas y los logs de
    cada servicio como artefacto.
 6. **Postman**: levanta la API y la BD con el compose local y el limitador **activo** (la pila de
    los E2E lo desactiva), crea un admin desechable y ejecuta la colección completa con Newman.
-7. **Deploy** (solo en push a `main`, y solo si los seis anteriores pasan): llama a la API de
+7. **Rendimiento**: levanta la API y la BD con el compose local y ejecuta el perfil `ci` de Locust
+   (sección 16). Falla si la API incumple el presupuesto de p95 o de errores.
+8. **Deploy** (solo en push a `main`, y solo si los siete anteriores pasan): llama a la API de
    Dokploy para desplegar el compose. El auto-deploy de Dokploy está **desactivado**: si no, cada
    push llegaría a producción aunque la CI fallara, y los controles serían un aviso, no una
    barrera.
 
-8. **Informe** (siempre, al final): `scripts/informe.py` reúne los resultados de los jobs
-   anteriores (JUnit, cobertura, pip-audit, npm audit, PR de Dependabot y git log) en un resumen
+9. **Informe** (siempre, al final): `scripts/informe.py` reúne los resultados de los jobs
+   anteriores (JUnit, cobertura, Locust, pip-audit, npm audit, Trivy, PR de Dependabot y git log) en un resumen
    corto. Es determinista y no usa IA. No se guarda en el repositorio: se consulta en
    **Actions → ejecución del workflow CI → Summary**, y se descarga como `informe.md` en el
    artefacto `informe`, que se conserva 30 días.
@@ -834,7 +836,16 @@ Además, el análisis de dependencias no depende de que alguien haga push:
 
 - **`dependencias.yml`**: cada lunes a las 6:00 UTC (y cuando cambia un lockfile o se lanza a
   mano) ejecuta `pip-audit --strict` sobre el lockfile de `backend` y de `estres`, y `npm audit`
-  sobre el front. Si falla, GitHub avisa por correo.
+  sobre el front. Si falla, GitHub avisa por correo. Las dependencias de desarrollo del front
+  también se auditan, pero solo dejan un aviso: no llegan a producción.
+- **Trivy** analiza las tres imágenes en cada ejecución de la CI, también en la semanal. Cubre lo que
+  los lockfiles no ven: los paquetes del sistema de la imagen base. Bloquea las vulnerabilidades
+  altas y críticas **que ya tienen parche**; las que no lo tienen no se pueden resolver desde aquí.
+  Los Dockerfile aplican los parches del sistema al construir, porque la imagen base tarda en
+  incorporarlos. Docker guarda esa capa en caché, así que cada Dockerfile descarga antes el índice de
+  parches de la distribución: cuando cambia, la capa se rehace. Los parches llegan a producción **en
+  el siguiente despliegue**; la ejecución semanal analiza, pero no despliega. La imagen de PostgreSQL
+  es de terceros y no se analiza; Dependabot tampoco la vigila.
 - **Dependabot** (`.github/dependabot.yml`): cada lunes abre PR con las versiones nuevas de uv,
   npm, las imágenes base de Docker y las GitHub Actions. La CI valida cada PR y nada se fusiona
   sin revisión humana.
@@ -854,15 +865,23 @@ despliegues:
 
 Herramienta: **Locust**, en `estres/` (ver [`estres/README.md`](../estres/README.md)).
 
-Son pruebas **puntuales**: se hicieron una vez (noviembre de 2026) y **no forman parte de la CI**.
-Repetirlas en cada cambio cargaría un servidor compartido sin aportar nada nuevo; se vuelven a
-lanzar solo si cambia algo que afecte a la capacidad (workers, límites, infraestructura).
+Hay dos usos distintos:
+
+- **Campaña de capacidad**, puntual y manual (noviembre de 2026). Se vuelve a lanzar solo si cambia
+  algo que afecte a la capacidad (workers, límites, infraestructura): repetirla en cada cambio
+  cargaría un servidor compartido sin aportar nada nuevo.
+- **Control de regresiones**, en la CI en cada push (perfil `ci`). Es corto y va contra una API
+  levantada en el runner, nunca contra producción. No mide capacidad, porque los runners son
+  compartidos y su rendimiento varía. Por eso su presupuesto es holgado: p95 de 500 ms, cuando en el
+  equipo de desarrollo se midieron unos 50 ms. También limita la mediana de cada ruta, para que una
+  consulta lenta pero poco frecuente no se esconda en el total, y parte de 10.000 eventos sembrados. Con la CPU de la API limitada al 15 %, la prueba falla.
 
 ### Perfiles
 
 | Perfil | Dónde | Qué hace |
 |---|---|---|
 | `carga` | local | 20 usuarios realistas durante 3 minutos (clientes, analistas y admin) |
+| `ci` | local y CI | 40 usuarios realistas durante 75 s, con presupuesto de p95, errores y peticiones mínimas |
 | `estres` | local | +20 usuarios cada 30 s hasta que salta el corte automático |
 | `pico` | local | Ingesta de eventos: 5 sensores, 100 de golpe durante 30 s y vuelta a 5 |
 | `limitador` | local y producción | Fuerza bruta al login e inundación de una ruta sin límite propio desde una sola IP |

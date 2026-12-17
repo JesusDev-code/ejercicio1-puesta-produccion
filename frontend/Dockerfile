@@ -17,6 +17,16 @@ RUN npx ng build
 # ---- Etapa 2: solo estáticos y nginx sin privilegios (uid 101, puerto 8080) ----
 FROM nginxinc/nginx-unprivileged:1.31.7-alpine
 
+# Parches del sistema publicados después de la imagen base; luego se vuelve al usuario sin privilegios
+USER root
+# El índice solo sirve para la caché: cuando Alpine publica parches cambia, y Docker rehace la capa.
+# Si la imagen base cambia de Alpine, el build falla hasta que se actualice aquí la versión
+ADD https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/APKINDEX.tar.gz /tmp/indice
+RUN rm /tmp/indice \
+    && grep -q '^3\.24\.' /etc/alpine-release \
+    && apk upgrade --no-cache
+USER 101
+
 COPY --chown=root:root nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY --chown=root:root nginx/cabeceras-seguridad.conf /etc/nginx/cabeceras-seguridad.conf
 # Ficheros de root y de solo lectura para el proceso nginx

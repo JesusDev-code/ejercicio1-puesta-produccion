@@ -41,6 +41,24 @@ LIMITES_PRODUCCION = Limites(
 )
 
 
+@dataclass(frozen=True)
+class Presupuesto:
+    """Lo que el perfil `ci` exige al total de la prueba. Es un control de regresiones graves, no
+    una medida de capacidad: los runners de GitHub son compartidos y su rendimiento varía."""
+
+    max_p95_ms: int
+    # Por ruta: en el total, una ruta con pocas peticiones se degradaría sin mover el p95. Se usa la
+    # mediana porque con una docena de muestras el p95 es casi el máximo y fallaría al azar
+    max_mediana_ruta_ms: int
+    max_errores: float
+    min_peticiones: int  # sin esto, una prueba que apenas envía tráfico pasaría siempre
+
+
+PRESUPUESTO_CI = Presupuesto(
+    max_p95_ms=500, max_mediana_ruta_ms=400, max_errores=0.01, min_peticiones=500
+)
+
+
 def _api_local() -> str:
     # Solo cambia el puerto, nunca el host: local es siempre la propia máquina
     puerto = int(os.environ.get("ESTRES_PUERTO_LOCAL", "8000"))
@@ -56,7 +74,7 @@ def objetivos() -> dict[str, Objetivo]:
             api=_api_local(),
             produccion=False,
             limites=LIMITES_LOCAL,
-            perfiles=frozenset({"carga", "estres", "pico", "limitador"}),
+            perfiles=frozenset({"carga", "estres", "pico", "limitador", "ci"}),
         ),
         "produccion": Objetivo(
             nombre="produccion",
