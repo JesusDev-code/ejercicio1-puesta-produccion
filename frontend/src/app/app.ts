@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject } from '@angular/core';
 import { Router, RouterOutlet } from '@angular/router';
 
 import { Atras } from './core/atras';
@@ -15,11 +15,19 @@ import { SinConexion } from './ui/sin-conexion';
   template: `
     @if (sesion.bloqueada()) {
       <app-bloqueada [desbloquear]="reintentar" [salir]="salir" />
-    } @else if (sesion.sinComprobar()) {
-      <app-sin-conexion [accion]="reintentar" />
-    } @else {
-      <router-outlet />
     }
+    <!-- Se tapa y no se quita: al desbloquear se sigue donde se estaba, con lo que hubiera a medias -->
+    <div class="contenido" [class.tapado]="sesion.bloqueada()" [inert]="sesion.bloqueada()">
+      @if (sesion.sinComprobar()) {
+        <app-sin-conexion [accion]="reintentar" />
+      } @else {
+        <router-outlet />
+      }
+    </div>
+  `,
+  styles: `
+    .contenido { display: contents; }
+    .contenido.tapado { display: none; }
   `,
 })
 export class App {
@@ -30,6 +38,8 @@ export class App {
   constructor() {
     const movil = inject(ENTORNO).movil;
     if (!movil) return;
+    // Los desplegables y diálogos cuelgan de body, fuera de la aplicación
+    effect(() => document.body.classList.toggle('bloqueada', this.sesion.bloqueada()));
     inject(Atras).escuchar();
     movil.huella.alBloquear(() => {
       this.sesion.bloquear();
@@ -44,7 +54,7 @@ export class App {
     await this.sesion.restaurar();
     if (this.sesion.sinComprobar() || this.sesion.bloqueada()) return;
     const destino = this.avisos.tomarDestino();
-    if (destino) await this.router.navigateByUrl(destino);
+    if (destino && this.sesion.autenticado()) await this.avisos.navegar(destino);
     // Al volver de un bloqueo se sigue en la misma pantalla
     else if (!this.sesion.autenticado() || this.router.url === '/' || this.router.url.startsWith('/login')) {
       await this.router.navigateByUrl('/');

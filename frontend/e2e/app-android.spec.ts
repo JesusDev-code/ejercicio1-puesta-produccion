@@ -85,11 +85,11 @@ async function prepararApp(page: Page): Promise<Nativo> {
             { name: 'removeListener' },
           ],
         },
-        { name: 'Configuracion', methods: [{ name: 'avisos', rtype: 'promise' }] },
+        { name: 'Configuracion', methods: ['avisos', 'olvidarAvisos'].map((name) => ({ name, rtype: 'promise' })) },
         {
           name: 'PushNotifications',
           methods: [
-            ...['requestPermissions', 'createChannel', 'register', 'unregister'].map((name) => ({ name, rtype: 'promise' })),
+            ...['requestPermissions', 'createChannel', 'register'].map((name) => ({ name, rtype: 'promise' })),
             { name: 'addListener' },
             { name: 'removeListener' },
           ],
@@ -278,16 +278,21 @@ test('el bloqueo con huella tapa la app y al ponerla se sigue en la misma pantal
   await page.getByRole('button', { name: 'Activar el bloqueo' }).click();
   await expect(page.getByRole('button', { name: 'Quitar el bloqueo' })).toBeVisible();
 
+  await page.getByLabel('Contraseña actual').fill('a medio escribir');
+
   // Dos minutos en segundo plano y quien la abre no es la dueña
   Object.assign(telefono, { abierto: false, dedo: false });
   await evento(page, 'bloqueada');
   await expect(page.getByRole('heading', { name: 'Umbral está bloqueado' })).toBeVisible();
   await expect(page.getByText(CUENTAS.ibarra)).toBeHidden();
+  await atras(page);
+  await expect(page).toHaveURL(/\/cuenta$/);
   await sinCortes(page, 'bloqueada');
 
   telefono.dedo = true;
   await page.getByRole('button', { name: 'Desbloquear' }).click();
   await expect(page.getByRole('heading', { name: 'Mi cuenta' })).toBeVisible();
+  await expect(page.getByLabel('Contraseña actual')).toHaveValue('a medio escribir');
 
   // Cerrarla del todo y abrirla: también pide la huella
   Object.assign(telefono, { abierto: false, dedo: false });
@@ -327,5 +332,14 @@ test('tocar un aviso abre la incidencia, y sin AWS la app explica que no hay avi
     actionId: 'tap',
     notification: { id: '1', data: { tipo: 'incidencia', id, 'google.sent_time': 1 } },
   });
+  await expect(page.getByRole('heading', { name: titulo })).toBeVisible();
+
+  // Con otra incidencia abierta, el aviso cambia de verdad de incidencia
+  await page.goBack();
+  await menu(page, 'Incidencias');
+  await page.getByRole('link').filter({ hasNotText: titulo }).and(page.locator('a[href^="/incidentes/"]:not([href$="nuevo"])')).first().click();
+  await expect(page).toHaveURL(/\/incidentes\/\d+$/);
+  await expect(page.getByRole('heading', { name: titulo })).toBeHidden();
+  await evento(page, 'pushNotificationActionPerformed', { actionId: 'tap', notification: { id: '2', data: { tipo: 'incidencia', id } } });
   await expect(page.getByRole('heading', { name: titulo })).toBeVisible();
 });

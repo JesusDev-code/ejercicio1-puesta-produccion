@@ -34,6 +34,8 @@ class CanalFalso:
         return self.caducados
 
     async def borrar(self, arns):
+        if self.fallo:
+            raise FalloCanal("sin AWS")
         self.borrados += arns
 
 
@@ -52,6 +54,11 @@ async def registrar(cliente, cab, token=TOKEN):
 
 
 async def guardados() -> list[Dispositivo]:
+    """Los que reciben avisos."""
+    return [d for d in await filas() if d.usuario_id is not None]
+
+
+async def filas() -> list[Dispositivo]:
     async with FabricaSesion() as sesion:
         return list(await sesion.scalars(select(Dispositivo).order_by(Dispositivo.id)))
 
@@ -103,7 +110,7 @@ async def test_nadie_da_de_baja_el_dispositivo_de_otro(cliente, actores, canal):
     assert canal.borrados == []
 
     await cliente.post("/dispositivos/baja", json={"token": TOKEN}, headers=actores.cab["analista"])
-    assert await guardados() == []
+    assert await filas() == []
     assert len(canal.borrados) == 1
 
 
@@ -167,6 +174,22 @@ async def test_cambiar_la_contrasena_retira_los_dispositivos(cliente, actores, c
     )
     assert r.status_code == 204
     assert await guardados() == []
+
+
+async def test_los_dispositivos_sueltos_se_borran_de_aws_y_si_falla_se_reintenta(
+    cliente, actores, canal
+):
+    await registrar(cliente, actores.cab["analista"])
+    async with FabricaSesion() as sesion:
+        await sesion.execute(update(Dispositivo).values(usuario_id=None))
+        await sesion.commit()
+    canal.fallo = True
+    await avisos.retirar_sueltos()
+    assert len(await filas()) == 1
+    canal.fallo = False
+    await avisos.retirar_sueltos()
+    assert await filas() == []
+    assert len(canal.borrados) == 1
 
 
 async def test_no_se_avisa_a_telefonos_sin_uso_ni_a_cuentas_o_empresas_de_baja(
@@ -246,6 +269,18 @@ async def test_eventos_criticos_agrupados_por_empresa_y_sin_los_de_demo(
     reloj[0] += avisos.VENTANA_CRITICOS
     await ingestar(1)
     assert "5" in canal.enviados[1]["texto"]  # los 4 de antes y el nuevo
+
+
+async def test_si_falla_el_aviso_de_criticos_el_siguiente_evento_lo_reintenta(
+    cliente, actores, canal
+):
+    await registrar(cliente, actores.cab["admin"])
+    canal.fallo = True
+    await avisos.eventos_criticos({actores.empresa.id: 20})
+    canal.fallo = False
+    await avisos.eventos_criticos({actores.empresa.id: 1})
+    (envio,) = canal.enviados
+    assert "21" in envio["texto"]
 
 
 @pytest.fixture

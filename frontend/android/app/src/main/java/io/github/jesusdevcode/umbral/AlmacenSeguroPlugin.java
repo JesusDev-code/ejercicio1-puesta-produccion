@@ -66,6 +66,8 @@ public class AlmacenSeguroPlugin extends Plugin {
     private static final String PREFERENCIAS = "umbral.sesion";
     private static final String CAMPO = "refresco";
     private static final String CAMPO_HUELLA = "refresco.huella";
+    /** La persona quiere el bloqueo. Sobrevive a una sesión caducada: se reactiva al volver a entrar. */
+    private static final String CAMPO_PREFERENCIA = "huella.activada";
     /** Fuera de la app más de esto, hay que volver a poner la huella. */
     private static final long ESPERA_BLOQUEO_MS = 2 * 60 * 1000;
 
@@ -76,7 +78,11 @@ public class AlmacenSeguroPlugin extends Plugin {
         void abierto(String valor);
     }
 
+    /** El token rota desde un hilo y la huella contesta en otro: leer, cifrar y escribir van juntos. */
+    private final Object candado = new Object();
     private volatile String abierto;
+    /** Ha pasado el tiempo en segundo plano: nada vuelve a abrir el token salvo la huella. */
+    private volatile boolean bloqueado;
     private long ocultaDesde;
 
     @PluginMethod
@@ -86,16 +92,31 @@ public class AlmacenSeguroPlugin extends Plugin {
             call.reject("Falta el valor");
             return;
         }
-        try {
-            if (conHuella()) {
-                escribir(CAMPO_HUELLA, cifrarConHuella(valor), CAMPO);
-                abierto = valor;
-            } else {
-                escribir(CAMPO, cifrar(valor), CAMPO_HUELLA);
+        synchronized (candado) {
+            try {
+                if (conHuella() || recuperarHuella()) {
+                    escribir(CAMPO_HUELLA, cifrarConHuella(valor), CAMPO);
+                    if (!bloqueado) abierto = valor;
+                } else {
+                    escribir(CAMPO, cifrar(valor), CAMPO_HUELLA);
+                }
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("No se ha podido cifrar", e);
             }
-            call.resolve();
+        }
+    }
+
+    /** Vuelve a crear la clave si el bloqueo estaba activado cuando caducó la sesión anterior. */
+    private boolean recuperarHuella() {
+        if (!preferencias().getBoolean(CAMPO_PREFERENCIA, false)) return false;
+        try {
+            crearClaveConHuella();
+            return true;
         } catch (Exception e) {
-            call.reject("No se ha podido cifrar", e);
+            // Ya no hay ninguna huella registrada en el teléfono: no se puede mantener
+            preferencias().edit().remove(CAMPO_PREFERENCIA).commit();
+            return false;
         }
     }
 
@@ -106,19 +127,28 @@ public class AlmacenSeguroPlugin extends Plugin {
             return;
         }
         String enMemoria = abierto;
-        if (enMemoria != null) {
+        if (enMemoria != null && !bloqueado) {
             responder(call, enMemoria);
             return;
         }
-        pedirHuella(call, "Desbloquear Umbral", (valor) -> {
+        pedirHuella(call, null, "Desbloquear Umbral", (valor) -> {
             abierto = valor;
+            bloqueado = false;
             responder(call, valor);
         });
     }
 
+    /** Con `ajustes`, olvida también que el bloqueo estaba activado. */
     @PluginMethod
     public void borrar(PluginCall call) {
-        if (olvidar()) call.resolve();
+        boolean borrado;
+        synchronized (candado) {
+            borrado = olvidar();
+            if (Boolean.TRUE.equals(call.getBoolean("ajustes"))) {
+                borrado &= preferencias().edit().remove(CAMPO_PREFERENCIA).commit();
+            }
+        }
+        if (borrado) call.resolve();
         else call.reject("No se ha podido borrar");
     }
 
@@ -151,7 +181,9 @@ public class AlmacenSeguroPlugin extends Plugin {
                 }
                 try {
                     escribir(CAMPO_HUELLA, cifrarConHuella(actual), CAMPO);
+                    preferencias().edit().putBoolean(CAMPO_PREFERENCIA, true).commit();
                     abierto = actual;
+                    bloqueado = false;
                     call.resolve();
                 } catch (Exception e) {
                     call.reject("No se ha podido activar", e);
@@ -168,11 +200,12 @@ public class AlmacenSeguroPlugin extends Plugin {
             call.resolve();
             return;
         }
-        pedirHuella(call, "Quitar el bloqueo", (leido) -> {
-            String actual = abierto != null ? abierto : leido;
+        pedirHuella(call, null, "Quitar el bloqueo", (leido) -> {
             try {
-                escribir(CAMPO, cifrar(actual), CAMPO_HUELLA);
+                escribir(CAMPO, cifrar(leido), CAMPO_HUELLA);
+                preferencias().edit().remove(CAMPO_PREFERENCIA).commit();
                 abierto = null;
+                bloqueado = false;
                 borrarClave(ALIAS_HUELLA);
                 call.resolve();
             } catch (Exception e) {
@@ -190,18 +223,18 @@ public class AlmacenSeguroPlugin extends Plugin {
     @Override
     protected void handleOnStart() {
         super.handleOnStart();
-        if (abierto == null || ocultaDesde == 0) return;
+        if (!conHuella() || abierto == null || ocultaDesde == 0) return;
         if (SystemClock.elapsedRealtime() - ocultaDesde < ESPERA_BLOQUEO_MS) return;
-        abierto = null;
+        synchronized (candado) {
+            abierto = null;
+            bloqueado = true;
+        }
         notifyListeners("bloqueada", new JSObject());
     }
 
     // --- Huella ---
 
-    private void pedirHuella(PluginCall call, String titulo, AlAbrir alAbrir) {
-        pedirHuella(call, preferencias().getString(CAMPO_HUELLA, ""), titulo, alAbrir);
-    }
-
+    /** `cifrado` null: lo que haya guardado al poner la huella, que puede haber rotado entre tanto. */
     private void pedirHuella(PluginCall call, String cifrado, String titulo, AlAbrir alAbrir) {
         Cipher descifrador;
         try {
@@ -238,16 +271,19 @@ public class AlmacenSeguroPlugin extends Plugin {
 
                     @Override
                     public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult resultado) {
-                        String valor;
-                        try {
-                            Cipher autorizado = resultado.getCryptoObject().getCipher();
-                            byte[] claro = autorizado.doFinal(Base64.decode(cifrado, Base64.NO_WRAP));
-                            valor = new String(claro, StandardCharsets.UTF_8);
-                        } catch (Exception e) {
-                            perdida(call);
-                            return;
+                        synchronized (candado) {
+                            String valor;
+                            try {
+                                Cipher autorizado = resultado.getCryptoObject().getCipher();
+                                String registro = cifrado != null ? cifrado : preferencias().getString(CAMPO_HUELLA, "");
+                                byte[] claro = autorizado.doFinal(Base64.decode(registro, Base64.NO_WRAP));
+                                valor = new String(claro, StandardCharsets.UTF_8);
+                            } catch (Exception e) {
+                                perdida(call);
+                                return;
+                            }
+                            alAbrir.abierto(valor);
                         }
-                        alAbrir.abierto(valor);
                     }
                 }
             ).authenticate(texto, new BiometricPrompt.CryptoObject(descifrador));
@@ -347,6 +383,7 @@ public class AlmacenSeguroPlugin extends Plugin {
 
     private boolean olvidar() {
         abierto = null;
+        bloqueado = false;
         boolean borrado = preferencias().edit().remove(CAMPO).remove(CAMPO_HUELLA).commit();
         try {
             borrarClave(ALIAS_HUELLA);

@@ -12,9 +12,15 @@ router = APIRouter(prefix="/dispositivos", tags=["dispositivos"])
 @router.post("")
 @limitador.limit("20/minute")
 async def registrar(
-    request: Request, datos: DispositivoEntrada, usuario: UsuarioOperativo, sesion: Sesion
+    request: Request,
+    datos: DispositivoEntrada,
+    usuario: UsuarioOperativo,
+    sesion: Sesion,
+    tareas: BackgroundTasks,
 ) -> dict[str, bool]:
-    return {"activo": await avisos.registrar(sesion, usuario, datos.token)}
+    activo = await avisos.registrar(sesion, usuario, datos.token)
+    tareas.add_task(avisos.retirar_sueltos)
+    return {"activo": activo}
 
 
 # POST y no DELETE: el identificador va en el cuerpo, nunca en la URL, para que no acabe en los
@@ -28,6 +34,5 @@ async def dar_de_baja(
     sesion: Sesion,
     tareas: BackgroundTasks,
 ) -> None:
-    arn = await avisos.dar_de_baja(sesion, usuario, datos.token)
-    if arn:
-        tareas.add_task(avisos.retirar, arn)
+    await avisos.dar_de_baja(sesion, usuario, datos.token)
+    tareas.add_task(avisos.retirar_sueltos)

@@ -609,6 +609,7 @@ select.entrada {
 
 /* --- App de Android (clase en index.android.html): dibuja también bajo las barras del sistema --- */
 
+.app body.bloqueada .cdk-overlay-container { display: none; }
 .app body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   -webkit-tap-highlight-color: transparent;

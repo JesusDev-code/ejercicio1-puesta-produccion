@@ -1,10 +1,13 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, defer, finalize, firstValueFrom, from, map, shareReplay } from 'rxjs';
+import { Observable, defer, finalize, firstValueFrom, from, map, shareReplay, throwError } from 'rxjs';
 
 import { SesionBloqueada } from './bloqueo';
 import { AlmacenRefresco, ENTORNO } from './entorno';
 import { DesafioMfa, ParTokens, TokenAcceso, Usuario } from './modelos';
+
+const claveAleatoria = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 /**
  * Estado de la sesión.
@@ -24,6 +27,9 @@ export class Sesion {
   private readonly rutas = this.almacen ? '/api/auth' : '/api/auth/web';
   private readonly token = signal<string | null>(null);
   private refrescoEnCurso: Observable<string> | null = null;
+  /** Se está abriendo la app: es el único momento en que se puede leer el token estando bloqueada. */
+  private abriendo = false;
+  private intento: { token: string; clave: string } | null = null;
 
   readonly usuario = signal<Usuario | null>(null);
   readonly autenticado = computed(() => this.usuario() !== null);
@@ -79,6 +85,8 @@ export class Sesion {
    * como reutilización de un token robado y revocaría la familia entera.
    */
   refrescar(): Observable<string> {
+    // Una petición suelta no debe sacar el diálogo de la huella sobre la pantalla de bloqueo
+    if (this.bloqueada() && !this.abriendo) return throwError(() => new SesionBloqueada());
     this.refrescoEnCurso ??= (
       this.almacen ? defer(() => from(this.refrescarConAlmacen(this.almacen!))) : this.refrescarConCookie()
     ).pipe(
@@ -90,16 +98,26 @@ export class Sesion {
 
   /** Al arrancar: si hay un token de refresco válido, se recupera la sesión. */
   async restaurar(): Promise<void> {
+    // Un refresco que ya estaba en marcha no cuenta: hay que leer el token, y eso pide la huella.
+    // Se espera a que acabe para no usar dos veces el mismo token
+    if (this.bloqueada() && this.refrescoEnCurso) await firstValueFrom(this.refrescoEnCurso).catch(() => undefined);
+    this.abriendo = true;
     try {
       await firstValueFrom(this.refrescar());
       await this.abrir();
       this.bloqueada.set(false);
       this.sinComprobar.set(false);
     } catch (e) {
-      this.limpiar();
-      this.bloqueada.set(e instanceof SesionBloqueada);
+      const bloqueada = e instanceof SesionBloqueada;
       // En la app el token sigue guardado: pedir la contraseña por falta de cobertura sobra
-      this.sinComprobar.set(this.almacen !== null && e instanceof HttpErrorResponse && e.status === 0);
+      const sinRed = this.almacen !== null && e instanceof HttpErrorResponse && e.status === 0;
+      this.token.set(null);
+      if (!bloqueada && !sinRed) this.usuario.set(null);
+      this.bloqueada.set(bloqueada);
+      // Si la sesión ya estaba abierta se sigue donde se estaba, con el aviso de «sin conexión»
+      this.sinComprobar.set(sinRed && !this.autenticado());
+    } finally {
+      this.abriendo = false;
     }
   }
 
@@ -109,9 +127,9 @@ export class Sesion {
     return usuario;
   }
 
-  /** Cierra la sesión en pantalla sin borrar el token, hasta que se ponga la huella. */
+  /** Tapa la app hasta que se ponga la huella. La pantalla se conserva para seguir donde se estaba. */
   bloquear(): void {
-    this.limpiar();
+    this.token.set(null);
     this.bloqueada.set(true);
   }
 
@@ -127,7 +145,7 @@ export class Sesion {
     } catch {
       // Sin red el token no se revoca en la API, pero la sesión local se borra igual
     } finally {
-      await this.almacen?.borrar().catch(() => undefined);
+      await this.almacen?.borrar(!this.bloqueada()).catch(() => undefined);
       this.limpiar();
       this.bloqueada.set(false);
     }
@@ -146,15 +164,18 @@ export class Sesion {
     const token_refresco = await almacen.leer();
     // Mismo error que daría la API sin cookie: quien llama lo trata igual en la web y en la app
     if (!token_refresco) throw new HttpErrorResponse({ status: 401, statusText: 'Sin token de refresco' });
+    // Si se pierde la respuesta, la API ya ha cambiado el token y aquí sigue el viejo. Repetir con la
+    // misma clave le dice que es la misma petición y no alguien que ha robado el token
+    if (this.intento?.token !== token_refresco) this.intento = { token: token_refresco, clave: claveAleatoria() };
     try {
       const r = await firstValueFrom(
-        this.http.post<ParTokens>(`${this.rutas}/refrescar`, { token_refresco }),
+        this.http.post<ParTokens>(`${this.rutas}/refrescar`, { token_refresco, intento: this.intento.clave }),
       );
       await this.guardar(r);
       return r.token_acceso;
     } catch (e) {
       // Solo se descarta si la API lo rechaza. Sin red sigue siendo bueno
-      if (e instanceof HttpErrorResponse && e.status === 401) await almacen.borrar();
+      if (e instanceof HttpErrorResponse && e.status === 401) await almacen.borrar(false);
       throw e;
     }
   }
@@ -162,7 +183,8 @@ export class Sesion {
   /** Primero el refresco: la API ya ha anulado el anterior y perder el nuevo cerraría la sesión. */
   private async guardar(r: TokenAcceso | ParTokens): Promise<void> {
     if (this.almacen && 'token_refresco' in r) await this.almacen.guardar(r.token_refresco);
-    this.token.set(r.token_acceso);
+    // Un refresco que termina con la app ya bloqueada no la abre
+    if (!this.bloqueada() || this.abriendo) this.token.set(r.token_acceso);
   }
 
   limpiar(): void {

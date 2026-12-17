@@ -67,12 +67,18 @@ async function enviar(sns: SNSClient, p: Extract<Peticion, { accion: 'enviar' }>
     ),
   );
   const caducados: string[] = [];
+  let fallidos = 0;
   resultados.forEach((r, i) => {
     if (r.status === 'fulfilled') return;
     const arn = p.arns[i]!;
     if (CADUCADO.has(nombre(r.reason))) caducados.push(arn);
     // Un teléfono que falla no impide avisar a los demás
-    else console.error('No se ha podido avisar a un dispositivo:', nombre(r.reason));
+    else {
+      fallidos++;
+      console.error('No se ha podido avisar a un dispositivo:', nombre(r.reason));
+    }
   });
+  // Si no ha salido ninguno, quien llama tiene que saberlo para poder reintentarlo
+  if (fallidos && fallidos === p.arns.length) throw new Error('No se ha podido enviar el aviso');
   return caducados;
 }

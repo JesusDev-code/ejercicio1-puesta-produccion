@@ -70,7 +70,7 @@ describe('Sesion en la app de Android', () => {
     const b = firstValueFrom(sesion.refrescar());
     await turno();
     const peticion = backend.expectOne(`${API}/api/auth/refrescar`);
-    expect(peticion.request.body).toEqual({ token_refresco: 'refresco-1' });
+    expect(peticion.request.body).toEqual({ token_refresco: 'refresco-1', intento: expect.stringMatching(/^[0-9a-f]{64}$/) });
     peticion.flush({ ...PAR, token_acceso: 'acceso-2', token_refresco: 'refresco-2' });
     expect(await a).toBe('acceso-2');
     expect(await b).toBe('acceso-2');
@@ -129,6 +129,40 @@ describe('Sesion en la app de Android', () => {
     expect(leer).not.toHaveBeenCalled();
     expect(guardado).toBeNull();
     expect(sesion.bloqueada()).toBe(false);
+  });
+
+  it('si se pierde la respuesta, repite con la misma clave de intento', async () => {
+    guardado = 'refresco-1';
+    const claves: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const r = firstValueFrom(sesion.refrescar()).catch(() => null);
+      await turno();
+      const p = backend.expectOne(`${API}/api/auth/refrescar`);
+      claves.push(p.request.body.intento);
+      if (i === 0) p.error(new ProgressEvent('error'));
+      else p.flush(PAR);
+      await r;
+    }
+    expect(claves[1]).toBe(claves[0]);
+  });
+
+  it('un refresco en marcha al bloquear no abre la app sin la huella', async () => {
+    guardado = 'refresco-1';
+    const enMarcha = firstValueFrom(sesion.refrescar());
+    await turno();
+    const peticion = backend.expectOne(`${API}/api/auth/refrescar`);
+    sesion.bloquear();
+    almacen.leer = () => Promise.reject(new SesionBloqueada());
+    const apertura = sesion.restaurar();
+    peticion.flush(PAR);
+    await enMarcha;
+    await apertura;
+    expect(sesion.bloqueada()).toBe(true);
+    expect(sesion.tokenAcceso()).toBeNull();
+    // Y una petición suelta tampoco saca el diálogo
+    const leer = vi.spyOn(almacen, 'leer');
+    await expect(firstValueFrom(sesion.refrescar())).rejects.toThrow(SesionBloqueada);
+    expect(leer).not.toHaveBeenCalled();
   });
 
   it('salir revoca el token en la API y lo borra del teléfono, también sin red', async () => {

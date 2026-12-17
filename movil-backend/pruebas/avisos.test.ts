@@ -51,6 +51,13 @@ test('enviar usa el formato de FCM v1 y separa los dispositivos caducados', asyn
   assert.equal(message.android.notification.channel_id, 'avisos');
 });
 
+test('si fallan todos los envíos, la función falla', async () => {
+  const { sns } = snsFalso(() => {
+    throw error('InternalErrorException');
+  });
+  await assert.rejects(atender(sns, APP, { accion: 'enviar', arns: ['arn:1'], titulo: 't', texto: 'x', datos: {} }));
+});
+
 test('borrar y acción desconocida', async () => {
   const { sns, ordenes } = snsFalso();
   await atender(sns, APP, { accion: 'borrar', arns: ['arn:1', 'arn:2'] });

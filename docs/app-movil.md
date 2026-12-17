@@ -26,8 +26,12 @@ Firebase se usan únicamente para los avisos. La app no contiene ningún secreto
 - Con el bloqueo activado se cifra con RSA-OAEP. La clave pública cifra sin pedir nada, y así el
   token puede rotar mientras se usa la app. La privada exige una huella o una cara de clase fuerte en
   cada uso. No es una pantalla que se pueda saltar: sin la huella no hay token que leer.
+- Si se pierde la cobertura a mitad de una rotación, la app repite la petición con la misma clave
+  aleatoria de intento. La API acepta ese reintento durante 24 horas, solo si nadie ha usado el token
+  que se perdió. Sin esa clave, un token repetido sigue contando como robo y cierra la sesión.
 - Se vuelve a pedir al abrir la app y después de dos minutos en segundo plano. Si alguien registra
-  otra huella en el teléfono, Android destruye la clave y hay que entrar con la contraseña.
+  otra huella en el teléfono, Android destruye la clave y hay que entrar con la contraseña. Si la
+  sesión caduca, el bloqueo se reactiva solo al volver a entrar. Al cerrar sesión se desactiva.
 
 ### Avisos
 
@@ -45,7 +49,9 @@ Firebase se usan únicamente para los avisos. La app no contiene ningún secreto
 - Se envían después de responder a la petición. Si AWS falla, queda en el registro y Umbral sigue
   funcionando.
 - El teléfono se da de baja al desactivar los avisos, al cerrar sesión, al cambiar la contraseña, al
-  desactivar la cuenta y tras siete días sin abrir la app.
+  desactivar la cuenta y tras siete días sin abrir la app. Deja de recibir avisos al momento, y su
+  identificador se borra de AWS en la siguiente alta, baja o envío. Sin red, la baja se repite al
+  recuperarla.
 
 ## Seguridad
 

@@ -43,6 +43,11 @@ class RefrescoEntrada(Entrada):
     token_refresco: str = Field(min_length=1, max_length=256)
 
 
+class RotacionEntrada(RefrescoEntrada):
+    # Clave aleatoria de este intento. Opcional: sin ella, repetir la petición cuenta como robo
+    intento: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
 class DispositivoEntrada(Entrada):
     """Identificador que Firebase da a la app instalada en un teléfono."""
 

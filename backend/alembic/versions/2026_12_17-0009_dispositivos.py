@@ -24,7 +24,7 @@ def upgrade() -> None:
     op.create_table(
         "dispositivos",
         sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("usuario_id", sa.Integer(), nullable=False),
+        sa.Column("usuario_id", sa.Integer(), nullable=True),
         sa.Column("hash_token", sa.String(length=64), nullable=False),
         sa.Column("arn", sa.String(length=512), nullable=False),
         sa.Column("creado_en", sa.DateTime(timezone=True), nullable=False),
@@ -38,9 +38,15 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f("ix_dispositivos_usuario_id"), ["usuario_id"])
         batch_op.create_index(batch_op.f("ix_dispositivos_hash_token"), ["hash_token"], unique=True)
 
+    with op.batch_alter_table("tokens_refresco", schema=None) as batch_op:
+        batch_op.add_column(sa.Column("hash_intento", sa.String(length=64), nullable=True))
+
 
 def downgrade() -> None:
     """Downgrade schema."""
+    with op.batch_alter_table("tokens_refresco", schema=None) as batch_op:
+        batch_op.drop_column("hash_intento")
+
     with op.batch_alter_table("dispositivos", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_dispositivos_hash_token"))
         batch_op.drop_index(batch_op.f("ix_dispositivos_usuario_id"))

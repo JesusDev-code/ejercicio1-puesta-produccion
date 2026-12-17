@@ -136,6 +136,8 @@ function servirFront() {
         },
       );
       salida.on('error', () => {
+        // Con la respuesta ya empezada (SSE) solo queda cortarla
+        if (res.headersSent) return res.destroy();
         res.writeHead(502);
         res.end();
       });

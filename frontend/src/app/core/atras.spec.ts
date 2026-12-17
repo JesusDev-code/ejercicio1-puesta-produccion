@@ -9,6 +9,7 @@ import { Sesion } from './sesion';
 
 describe('Botón atrás de Android', () => {
   const esAdmin = signal(false);
+  const bloqueada = signal(false);
   const router = { url: '/', navigateByUrl: vi.fn() };
   const location = { back: vi.fn() };
   const movil = { alPulsarAtras: vi.fn(), minimizar: vi.fn() };
@@ -26,7 +27,7 @@ describe('Botón atrás de Android', () => {
         { provide: ENTORNO, useValue: { api: '', almacen: null, movil } },
         { provide: Router, useValue: router },
         { provide: Location, useValue: location },
-        { provide: Sesion, useValue: { esAdmin } },
+        { provide: Sesion, useValue: { esAdmin, bloqueada, sinComprobar: signal(false) } },
       ],
     });
   });
@@ -44,6 +45,14 @@ describe('Botón atrás de Android', () => {
     expect(router.navigateByUrl).toHaveBeenLastCalledWith('/incidentes');
     pulsar('/eventos?ip=203.0.113.7', true);
     expect(router.navigateByUrl).toHaveBeenLastCalledWith('/monitorizacion');
+  });
+
+  it('con la app bloqueada no navega por detrás', () => {
+    bloqueada.set(true);
+    pulsar('/incidentes/7');
+    bloqueada.set(false);
+    expect(movil.minimizar).toHaveBeenCalledTimes(1);
+    expect(location.back).not.toHaveBeenCalled();
   });
 
   it('en un detalle vuelve a la pantalla anterior', () => {

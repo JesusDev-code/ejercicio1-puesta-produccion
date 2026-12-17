@@ -35,7 +35,9 @@ SERVICIO_DEMO = "generador-demo"
 
 # empresa -> (cuándo salió el último aviso, eventos críticos desde entonces). En memoria, como el
 # limitador: la API corre con un solo worker
-_criticos: dict[int | None, tuple[float, int]] = {}
+_criticos: dict[int | None, tuple[float | None, int]] = {}
+# Cuántos teléfonos se retiran de AWS cada vez
+_LOTE_RETIRADA = 50
 
 
 def _limite_de_uso() -> datetime:
@@ -55,6 +57,8 @@ async def registrar(sesion: AsyncSession, usuario: Usuario, token: str) -> bool:
     resumen = hashear_token(token)
     dispositivo = await repo.por_hash(resumen)
     if dispositivo is None:
+        # AWS puede tardar segundos: la conexión a la BD se devuelve antes de llamar
+        await sesion.commit()
         try:
             arn = await canal.registrar(token)
         except FalloCanal as error:
@@ -70,51 +74,61 @@ async def registrar(sesion: AsyncSession, usuario: Usuario, token: str) -> bool:
         # Dos registros a la vez del mismo teléfono: ya lo ha guardado el otro
         await sesion.rollback()
         return True
-    await repo.borrar_sin_uso(_limite_de_uso())
+    await repo.soltar_sin_uso(_limite_de_uso())
     for sobrante in (await repo.de_usuario(usuario.id))[MAXIMO_POR_USUARIO:]:
-        await sesion.delete(sobrante)
+        sobrante.usuario_id = None
     await sesion.commit()
     return True
 
 
-async def dar_de_baja(sesion: AsyncSession, usuario: Usuario, token: str) -> str | None:
-    """Solo borra dispositivos propios. Devuelve el ARN para retirarlo también de AWS."""
+async def dar_de_baja(sesion: AsyncSession, usuario: Usuario, token: str) -> None:
+    """Solo suelta dispositivos propios. De AWS los quita `retirar_sueltos`."""
     dispositivo = await RepositorioDispositivos(sesion).por_hash(hashear_token(token))
-    if dispositivo is None or dispositivo.usuario_id != usuario.id:
-        return None
-    arn = dispositivo.arn
-    await sesion.delete(dispositivo)
-    await sesion.commit()
-    return arn
+    if dispositivo is not None and dispositivo.usuario_id == usuario.id:
+        dispositivo.usuario_id = None
+        await sesion.commit()
 
 
-async def retirar(arn: str) -> None:
-    canal = obtener_canal()
-    if canal is None:
-        return
-    try:
-        await canal.borrar([arn])
-    except FalloCanal as error:
-        log.warning("No se ha retirado un dispositivo de AWS: %s", error)
-
-
-async def _enviar(usuarios: Select, titulo: str, texto: str, datos: dict[str, str]) -> None:
+async def retirar_sueltos() -> None:
+    """Borra de AWS y de la BD los teléfonos sin dueño. Si AWS falla, se reintenta en la próxima."""
     canal = obtener_canal()
     if canal is None:
         return
     try:
         async with FabricaSesion() as sesion:
-            arns = await RepositorioDispositivos(sesion).arns_vigentes(usuarios, _limite_de_uso())
-        if not arns:
+            sueltos = await RepositorioDispositivos(sesion).sueltos(_LOTE_RETIRADA)
+        if not sueltos:
             return
+        await canal.borrar([d.arn for d in sueltos])
+        async with FabricaSesion() as sesion:
+            await RepositorioDispositivos(sesion).borrar_sueltos([d.id for d in sueltos])
+            await sesion.commit()
+    except Exception:
+        log.exception("No se han retirado dispositivos de AWS")
+
+
+async def _enviar(usuarios: Select, titulo: str, texto: str, datos: dict[str, str]) -> bool:
+    """False solo si había a quién avisar y no se ha podido."""
+    canal = obtener_canal()
+    if canal is None:
+        return True
+    try:
+        async with FabricaSesion() as sesion:
+            arns = await RepositorioDispositivos(sesion).arns_vigentes(usuarios, _limite_de_uso())
         # La conexión a la BD no se retiene mientras responde AWS
-        caducados = await canal.enviar(arns, titulo, texto, datos)
-        if caducados:
-            async with FabricaSesion() as sesion:
-                await RepositorioDispositivos(sesion).borrar_por_arn(caducados)
-                await sesion.commit()
+        caducados = await canal.enviar(arns, titulo, texto, datos) if arns else []
     except Exception:
         log.exception("No se ha enviado un aviso")
+        return False
+    try:
+        if caducados:
+            async with FabricaSesion() as sesion:
+                await RepositorioDispositivos(sesion).soltar_por_arn(caducados)
+                await sesion.commit()
+    except Exception:
+        log.exception("No se han soltado los dispositivos caducados")
+    await retirar_sueltos()
+    return True
 
 
 async def incidencia_asignada(incidente_id: int, analista_id: int) -> None:
@@ -140,7 +154,7 @@ async def cambio_de_estado(incidente_id: int, reportante_id: int, autor_id: int)
 async def eventos_criticos(por_empresa: dict[int | None, int]) -> None:
     """Agrupa: lo que llega dentro de la ventana se suma al siguiente aviso de esa empresa."""
     momento = time.monotonic()
-    total = 0
+    incluidos: dict[int | None, int] = {}
     for empresa_id, cuantos in por_empresa.items():
         ultimo, acumulados = _criticos.get(empresa_id, (None, 0))
         acumulados += cuantos
@@ -148,9 +162,9 @@ async def eventos_criticos(por_empresa: dict[int | None, int]) -> None:
             _criticos[empresa_id] = (ultimo, acumulados)
             continue
         _criticos[empresa_id] = (momento, 0)
-        total += acumulados
-    if total:
-        await _enviar(
+        incluidos[empresa_id] = acumulados
+    if total := sum(incluidos.values()):
+        enviado = await _enviar(
             select(Usuario.id).where(Usuario.rol == Rol.admin),
             "Eventos críticos",
             f"Los sensores han registrado {total}."
@@ -158,3 +172,7 @@ async def eventos_criticos(por_empresa: dict[int | None, int]) -> None:
             else "Un sensor ha registrado un evento crítico.",
             {"tipo": "eventos"},
         )
+        if not enviado:
+            # Nadie se ha enterado: la ventana no cuenta y el próximo evento lo vuelve a intentar
+            for empresa_id, cuantos in incluidos.items():
+                _criticos[empresa_id] = (None, cuantos + _criticos[empresa_id][1])

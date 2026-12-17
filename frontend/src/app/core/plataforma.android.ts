@@ -9,7 +9,7 @@ import type { Entorno } from './entorno';
 interface AlmacenSeguroPlugin {
   leer(): Promise<{ valor: string | null }>;
   guardar(opciones: { valor: string }): Promise<void>;
-  borrar(): Promise<void>;
+  borrar(opciones: { ajustes: boolean }): Promise<void>;
   estadoHuella(): Promise<{ disponible: boolean; activa: boolean }>;
   activarHuella(): Promise<void>;
   desactivarHuella(): Promise<void>;
@@ -18,6 +18,7 @@ interface AlmacenSeguroPlugin {
 
 interface ConfiguracionPlugin {
   avisos(): Promise<{ disponible: boolean }>;
+  olvidarAvisos(): Promise<void>;
 }
 
 const nativo = registerPlugin<AlmacenSeguroPlugin>('AlmacenSeguro');
@@ -25,22 +26,30 @@ const configuracion = registerPlugin<ConfiguracionPlugin>('Configuracion');
 
 const ESPERA_IDENTIFICADOR_MS = 20_000;
 
-/** Firebase contesta por un evento y no en la llamada: aquí se junta en una promesa. */
+let escuchando: Promise<unknown> | null = null;
+let esperando: { resolver: (token: string) => void; rechazar: (e: Error) => void } | null = null;
+
+/**
+ * Firebase contesta por un evento y no en la llamada. Se escucha siempre, y lo que llega sin que
+ * nadie espere se descarta: Capacitor guarda los eventos sin oyente y entregaría al siguiente
+ * intento un identificador que ya no existe.
+ */
 async function pedirIdentificador(): Promise<string> {
-  const oyentes: PluginListenerHandle[] = [];
+  escuchando ??= Promise.all([
+    PushNotifications.addListener('registration', (t) => esperando?.resolver(t.value)),
+    PushNotifications.addListener('registrationError', (e) => esperando?.rechazar(new Error(e.error))),
+  ]);
+  await escuchando;
   let espera: ReturnType<typeof setTimeout> | undefined;
   try {
     return await new Promise<string>((resolver, rechazar) => {
+      esperando = { resolver, rechazar };
       espera = setTimeout(() => rechazar(new Error('Firebase no responde')), ESPERA_IDENTIFICADOR_MS);
-      void (async () => {
-        oyentes.push(await PushNotifications.addListener('registration', (t) => resolver(t.value)));
-        oyentes.push(await PushNotifications.addListener('registrationError', (e) => rechazar(new Error(e.error))));
-        await PushNotifications.register();
-      })().catch(rechazar);
+      PushNotifications.register().catch(rechazar);
     });
   } finally {
+    esperando = null;
     clearTimeout(espera);
-    oyentes.forEach((o) => void o.remove());
   }
 }
 
@@ -57,11 +66,12 @@ export const PLATAFORMA: Entorno = {
       }
     },
     guardar: (valor) => nativo.guardar({ valor }),
-    borrar: () => nativo.borrar(),
+    borrar: (ajustes) => nativo.borrar({ ajustes }),
   },
   movil: {
     alPulsarAtras: (accion) => void App.addListener('backButton', accion),
     minimizar: () => void App.minimizeApp(),
+    alVolver: (accion) => void App.addListener('resume', accion),
     huella: {
       estado: () => nativo.estadoHuella(),
       activar: () => nativo.activarHuella(),
@@ -77,7 +87,7 @@ export const PLATAFORMA: Entorno = {
         return true;
       },
       identificador: pedirIdentificador,
-      olvidar: () => PushNotifications.unregister(),
+      olvidar: () => configuracion.olvidarAvisos(),
       alTocar: (accion) =>
         void PushNotifications.addListener('pushNotificationActionPerformed', (a) => accion(a.notification.data ?? {})),
     },

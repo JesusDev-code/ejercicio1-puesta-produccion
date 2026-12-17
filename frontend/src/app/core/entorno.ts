@@ -7,7 +7,8 @@ export interface AlmacenRefresco {
   /** Con el bloqueo por huella activo, la pide. Si no se pone, falla con `SesionBloqueada`. */
   leer(): Promise<string | null>;
   guardar(token: string): Promise<void>;
-  borrar(): Promise<void>;
+  /** Con `ajustes`, olvida también que el bloqueo estaba activado. */
+  borrar(ajustes: boolean): Promise<void>;
 }
 
 /** Bloqueo del token de refresco con la huella o la cara. */
@@ -27,7 +28,7 @@ export interface AvisosMovil {
   permitir(): Promise<boolean>;
   /** Identificador de este teléfono para recibir avisos. */
   identificador(): Promise<string>;
-  /** Invalida el identificador: aunque el servidor no se entere, deja de recibir. */
+  /** Invalida el identificador: aunque el servidor no se entere, deja de recibir. Falla sin red. */
   olvidar(): Promise<void>;
   alTocar(accion: (datos: Record<string, unknown>) => void): void;
 }
@@ -37,6 +38,8 @@ export interface Movil {
   alPulsarAtras(accion: () => void): void;
   /** Deja la app en segundo plano, como hace Android en la primera pantalla. */
   minimizar(): void;
+  /** La app vuelve a estar en pantalla. */
+  alVolver(accion: () => void): void;
   huella: Huella;
   avisos: AvisosMovil;
 }

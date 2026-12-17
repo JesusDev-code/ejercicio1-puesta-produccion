@@ -201,6 +201,9 @@ class TokenRefresco(Base):
     autenticado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expira_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revocado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Clave que mandó la app al rotarlo: si la respuesta se perdió por el camino, con ella puede
+    # repetir la petición sin que parezca un robo
+    hash_intento: Mapped[str | None] = mapped_column(String(64))
 
 
 class CodigoRecuperacion(Base):
@@ -237,7 +240,8 @@ class Dispositivo(Base):
     __tablename__ = "dispositivos"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True)
+    # Sin dueño: ya no recibe avisos y está pendiente de borrarse también de AWS
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), index=True)
     hash_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     arn: Mapped[str] = mapped_column(String(512))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)

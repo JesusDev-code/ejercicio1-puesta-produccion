@@ -15,6 +15,7 @@ describe('Avisos', () => {
   let tocar: (datos: Record<string, unknown>) => void;
   let movil: AvisosMovil;
   let olvidados: number;
+  let volver: () => void;
   let permiso: boolean;
   let avisos: Avisos;
   let sesion: Sesion;
@@ -35,7 +36,7 @@ describe('Avisos', () => {
       providers: [
         provideHttpClient(withXhr()),
         provideHttpClientTesting(),
-        { provide: ENTORNO, useValue: { api: '', almacen: null, movil: { avisos: movil } } },
+        { provide: ENTORNO, useValue: { api: '', almacen: null, movil: { avisos: movil, alVolver: (a: () => void) => void (volver = a) } } },
       ],
     });
     sesion = TestBed.inject(Sesion);
@@ -90,6 +91,34 @@ describe('Avisos', () => {
     await sesion.antesDeSalir!();
     expect(olvidados).toBe(1);
     expect(localStorage.length).toBe(0);
+  });
+
+  it('si se desactivan sin red, se repite al recuperarla', async () => {
+    await activar();
+    const olvidar = movil.olvidar;
+    movil.olvidar = () => Promise.reject(new Error('sin red'));
+    await avisos.desactivar();
+    expect(olvidados).toBe(0);
+    movil.olvidar = olvidar;
+    window.dispatchEvent(new Event('online'));
+    await turno();
+    expect(olvidados).toBe(1);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('al volver a la app renueva el registro como mucho una vez al día', async () => {
+    await activar();
+    vi.spyOn(sesion, 'tokenAcceso').mockReturnValue('acceso');
+    volver();
+    await turno();
+    backend.expectNone('/api/dispositivos');
+    const ahora = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(ahora + 25 * 60 * 60 * 1000);
+    volver();
+    await turno();
+    backend.expectOne('/api/dispositivos').flush({ activo: true });
+    await turno();
+    vi.restoreAllMocks();
   });
 
   it('un aviso tocado con la app bloqueada se abre después, una sola vez', () => {

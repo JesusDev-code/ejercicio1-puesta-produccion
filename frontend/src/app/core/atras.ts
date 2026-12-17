@@ -23,6 +23,11 @@ export class Atras {
   }
 
   pulsar(): void {
+    // Con la app tapada no se navega por detrás
+    if (this.sesion.bloqueada() || this.sesion.sinComprobar()) {
+      this.movil?.minimizar();
+      return;
+    }
     // Un desplegable abierto se cierra antes de salir de la pantalla
     if (document.querySelector('.cdk-overlay-pane')) {
       document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
