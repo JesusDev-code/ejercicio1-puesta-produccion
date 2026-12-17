@@ -117,6 +117,9 @@ jobs:
           trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --quiet \
             --format json --output resultados/trivy-api.json api-incidentes:ci
 
+      - name: SBOM de la imagen (CycloneDX)
+        run: trivy image --quiet --format cyclonedx --output resultados/sbom-api.cdx.json api-incidentes:ci
+
       # Solo bloquea lo que tiene arreglo: una vulnerabilidad sin parche no se puede resolver aquí
       - name: Trivy (bloquea altas y críticas con parche)
         run: >-
@@ -184,6 +187,10 @@ jobs:
           trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --quiet \
             --format json --output resultados/trivy-web.json web-incidentes:ci
 
+      - name: SBOM de la imagen (CycloneDX)
+        working-directory: .
+        run: trivy image --quiet --format cyclonedx --output resultados/sbom-web.cdx.json web-incidentes:ci
+
       # Solo bloquea lo que tiene arreglo: una vulnerabilidad sin parche no se puede resolver aquí
       - name: Trivy (bloquea altas y críticas con parche)
         working-directory: .
@@ -225,6 +232,9 @@ jobs:
           trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --quiet \
             --format json --output resultados/trivy-senuelo.json senuelo-incidentes:ci
 
+      - name: SBOM de la imagen (CycloneDX)
+        run: trivy image --quiet --format cyclonedx --output resultados/sbom-senuelo.cdx.json senuelo-incidentes:ci
+
       # Solo bloquea lo que tiene arreglo: una vulnerabilidad sin parche no se puede resolver aquí
       - name: Trivy (bloquea altas y críticas con parche)
         run: >-
@@ -236,6 +246,79 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: resultados-senuelo
+          path: resultados/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Inventario de componentes (SBOM) y segunda opinión con Grype. Los SBOM de las tres imágenes los
+  # generan sus jobs, sobre la misma imagen que analizan; aquí se añaden el código y PostgreSQL.
+  # Grype avisa y no bloquea: de eso se encarga Trivy, y dos barreras con bases de datos distintas
+  # pararían despliegues por discrepancias entre ellas.
+  sbom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [imagen, frontend, senuelo]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: resultados-*
+          merge-multiple: true
+          path: entrada
+
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+
+      - name: SBOM del código (lockfiles de Python y JavaScript)
+        run: |
+          mkdir -p sbom resultados
+          mv entrada/sbom-*.cdx.json sbom/
+          trivy fs --quiet --format cyclonedx --skip-dirs entrada --output sbom/sbom-codigo.cdx.json .
+
+      # Imagen de terceros: no se construye aquí, así que lo que encuentre no bloquea
+      - name: PostgreSQL (SBOM y Trivy)
+        run: |
+          imagen="$(awk '$1 == "image:" && $2 ~ /^postgres:/ { print $2; exit }' docker-compose.yml)"
+          trivy image --quiet --format cyclonedx --output sbom/sbom-postgres.cdx.json "$imagen"
+          trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --quiet \
+            --format json --output resultados/trivy-postgres.json "$imagen"
+
+      - name: Grype sobre cada SBOM
+        env:
+          GRYPE: anchore/grype:v0.122.1@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c
+        run: |
+          grype() { docker run --rm -v grype-bd:/.cache/grype -v "$PWD/sbom:/sbom:ro" -e GRYPE_DB_CACHE_DIR=/.cache/grype "$GRYPE" "$@"; }
+          grype db update
+          for fichero in sbom/*.cdx.json; do
+            nombre="$(basename "$fichero" .cdx.json)"
+            nombre="${nombre#sbom-}"
+            grype "sbom:/$fichero" --quiet -o json > "resultados/grype-$nombre.json"
+            graves="$(jq '[.matches[] | select((.vulnerability.severity | IN("High", "Critical")) and .vulnerability.fix.state == "fixed") | .artifact.name + " " + .artifact.version] | unique | join(", ")' -r "resultados/grype-$nombre.json")"
+            componentes="$(jq '.components | length' "$fichero")"
+            echo "$nombre: $componentes componentes. Vulnerabilidades graves con parche: ${graves:-ninguna}"
+            if [ -n "$graves" ]; then echo "::warning title=Grype ($nombre)::$graves"; fi
+          done
+
+      - name: Copia de los SBOM para el informe
+        run: cp sbom/sbom-codigo.cdx.json sbom/sbom-postgres.cdx.json resultados/
+
+      - name: SBOM descargables
+        uses: actions/upload-artifact@v7
+        with:
+          name: sbom
+          path: sbom/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Resultados para el informe
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: resultados-sbom
           path: resultados/
           if-no-files-found: ignore
           retention-days: 7
@@ -436,7 +519,7 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [calidad-y-tests, imagen, frontend, senuelo, postman, rendimiento, e2e, deploy]
+    needs: [calidad-y-tests, imagen, frontend, senuelo, sbom, postman, rendimiento, e2e, deploy]
     permissions:
       contents: read
       pull-requests: read

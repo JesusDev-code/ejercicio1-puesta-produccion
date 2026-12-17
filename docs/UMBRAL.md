@@ -819,13 +819,15 @@ En cada push y pull request:
    los E2E lo desactiva), crea un admin desechable y ejecuta la colección completa con Newman.
 7. **Rendimiento**: levanta la API y la BD con el compose local y ejecuta el perfil `ci` de Locust
    (sección 16). Falla si la API incumple el presupuesto de p95 o de errores.
-8. **Deploy** (solo en push a `main`, y solo si los siete anteriores pasan): llama a la API de
+8. **SBOM**: inventario de componentes del código y de las cuatro imágenes, revisado con Grype. Avisa,
+   no bloquea.
+9. **Deploy** (solo en push a `main`, y solo si los siete primeros pasan): llama a la API de
    Dokploy para desplegar el compose. El auto-deploy de Dokploy está **desactivado**: si no, cada
    push llegaría a producción aunque la CI fallara, y los controles serían un aviso, no una
    barrera.
 
-9. **Informe** (siempre, al final): `scripts/informe.py` reúne los resultados de los jobs
-   anteriores (JUnit, cobertura, Locust, pip-audit, npm audit, Trivy, PR de Dependabot y git log) en un resumen
+10. **Informe** (siempre, al final): `scripts/informe.py` reúne los resultados de los jobs
+   anteriores (JUnit, cobertura, Locust, pip-audit, npm audit, Trivy, Grype, SBOM, PR de Dependabot y git log) en un resumen
    corto. Es determinista y no usa IA. No se guarda en el repositorio: se consulta en
    **Actions → ejecución del workflow CI → Summary**, y se descarga como `informe.md` en el
    artefacto `informe`, que se conserva 30 días.
@@ -845,7 +847,17 @@ Además, el análisis de dependencias no depende de que alguien haga push:
   incorporarlos. Docker guarda esa capa en caché, así que cada Dockerfile descarga antes el índice de
   parches de la distribución: cuando cambia, la capa se rehace. Los parches llegan a producción **en
   el siguiente despliegue**; la ejecución semanal analiza, pero no despliega. La imagen de PostgreSQL
-  es de terceros y no se analiza; Dependabot tampoco la vigila.
+  es de terceros: se analiza, pero solo avisa, y Dependabot no la vigila. Lo que sale hoy está en
+  `gosu`, un ejecutable en Go que la imagen oficial usa al arrancar para cambiar de usuario. Son
+  fallos de la biblioteca estándar de Go, casi todos en HTTP, TLS y certificados, que `gosu` no
+  necesita: solo cambia de usuario y lanza PostgreSQL, sin atender conexiones. El riesgo es bajo. Los
+  arregla una imagen oficial recompilada, no un cambio en este repositorio.
+- **SBOM con CycloneDX**: el inventario sale de Trivy, que ya estaba en la CI, y sobre la misma imagen
+  que se analiza. Se conserva 90 días como artefacto de cada ejecución.
+- **Grype** lee esos SBOM y busca vulnerabilidades con una base de datos distinta de la de Trivy. Lo que
+  una herramienta tarda en recoger puede tenerlo la otra. No bloquea: cada base clasifica a su manera
+  y una discrepancia entre las dos pararía un despliegue sin haber un riesgo nuevo. Quien bloquea es
+  Trivy; lo de Grype se revisa en el informe.
 - **Dependabot** (`.github/dependabot.yml`): cada lunes abre PR con las versiones nuevas de uv,
   npm, las imágenes base de Docker y las GitHub Actions. La CI valida cada PR y nada se fusiona
   sin revisión humana.

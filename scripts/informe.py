@@ -1,8 +1,8 @@
 """Informe del estado del proyecto a partir de los resultados de la CI.
 
 No usa IA ni dependencias externas: lee los ficheros que dejan las herramientas (JUnit, JSON de
-cobertura, pip-audit, npm audit y Trivy, CSV de Locust, PR de Dependabot y git log) y rellena una
-plantilla de Markdown.
+cobertura, pip-audit, npm audit, Trivy y Grype, SBOM de CycloneDX, CSV de Locust, PR de Dependabot y
+git log) y rellena una plantilla de Markdown.
 Las frases informales salen de reglas fijas: con los mismos datos, el informe es siempre igual.
 
 Uso: python3 scripts/informe.py <carpeta-de-resultados> <salida.md>
@@ -32,6 +32,7 @@ JOBS = [
     ("imagen", "Imagen de la API: sin root y sin CVE graves con parche"),
     ("frontend", "Frontend: dependencias, tests y build"),
     ("senuelo", "Imagen del señuelo: sin root y sin CVE graves con parche"),
+    ("sbom", "Inventario de componentes (SBOM) y segunda opinión con Grype"),
     ("postman", "Colección de la API (Newman)"),
     ("rendimiento", "Rendimiento (Locust)"),
     ("e2e", "End-to-end (Playwright)"),
@@ -187,6 +188,47 @@ def vulnerables_imagen(datos: dict) -> tuple[str, list[str]]:
     ]
 
 
+def vulnerables_grype(datos: dict) -> tuple[str, list[str]]:
+    """Mismo criterio que con Trivy: altas y críticas que ya tienen parche."""
+    paquetes: dict[tuple, set] = {}
+    for hallazgo in datos.get("matches") or []:
+        vuln, pieza = hallazgo["vulnerability"], hallazgo["artifact"]
+        if vuln["severity"] in ("High", "Critical") and vuln["fix"]["state"] == "fixed":
+            paquetes.setdefault((pieza["name"], pieza["version"]), set()).add(vuln["id"])
+    return "—", [
+        f"- `{nombre} {version}`: {len(ids)} vulnerabilidades graves con parche"
+        for (nombre, version), ids in sorted(paquetes.items())
+    ]
+
+
+def seccion_sbom(carpeta: Path) -> list[str]:
+    lineas = [
+        "## Inventario de componentes (SBOM)",
+        "",
+        "Los ficheros completos, en formato CycloneDX, están en el artefacto `sbom`. Grype los",
+        "revisa con una base de datos distinta de la de Trivy: avisa, pero no bloquea.",
+        "",
+        "| Ámbito | Componentes | Con fallos graves y parche, según Grype |",
+        "|---|---:|---:|",
+    ]
+    detalle: list[str] = []
+    ambitos = [
+        ("codigo", "Código (Python y JavaScript)"),
+        ("api", "Imagen de la API"),
+        ("web", "Imagen del front"),
+        ("senuelo", "Imagen del señuelo"),
+        ("postgres", "Imagen de PostgreSQL"),
+    ]
+    for clave, nombre in ambitos:
+        inventario = leer_json(carpeta / f"sbom-{clave}.cdx.json")
+        hallazgos = leer_json(carpeta / f"grype-{clave}.json")
+        total = "sin datos" if inventario is None else len(inventario.get("components") or [])
+        graves = None if hallazgos is None else vulnerables_grype(hallazgos)[1]
+        lineas.append(f"| {nombre} | {total} | {'sin datos' if graves is None else len(graves)} |")
+        detalle += [f"{linea} ({nombre})" for linea in graves or []]
+    return [*lineas, *(["", *detalle] if detalle else [])]
+
+
 def seccion_dependencias(carpeta: Path) -> list[str]:
     filas = ["| Proyecto | Herramienta | Paquetes auditados | Vulnerables |", "|---|---|---:|---:|"]
     detalle: list[str] = []
@@ -196,6 +238,7 @@ def seccion_dependencias(carpeta: Path) -> list[str]:
         ("trivy-api.json", "Imagen de la API", "Trivy", vulnerables_imagen),
         ("trivy-web.json", "Imagen del front", "Trivy", vulnerables_imagen),
         ("trivy-senuelo.json", "Imagen del señuelo", "Trivy", vulnerables_imagen),
+        ("trivy-postgres.json", "Imagen de PostgreSQL", "Trivy", vulnerables_imagen),
     ]
     for fichero, proyecto, herramienta, analizar in fuentes:
         datos = leer_json(carpeta / fichero)
@@ -284,6 +327,7 @@ def generar(carpeta: Path) -> str:
         seccion_tests(carpeta),
         seccion_rendimiento(carpeta),
         seccion_dependencias(carpeta),
+        seccion_sbom(carpeta),
         seccion_actualizaciones(carpeta),
         seccion_cambios(carpeta),
     ]
